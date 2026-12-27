@@ -267,3 +267,66 @@ async def stats_partial(request: Request, refresh: bool = False):
     config = get_config()
     stats = await _build_stats(config, force=refresh)
     return templates.TemplateResponse(request, "partials/stats.html", {"stats": stats})
+
+
+# ── Poster UI: overview shelves ──────────────────────────────────────────────
+
+
+async def _shelf_items(config) -> tuple[list[dict], list]:
+    """Movies, series and artists as one list of poster cards."""
+    from app.routers.movies import _build_movie_items
+    from app.routers.music import _build_artists_list
+    from app.routers.series import _build_series_list
+    from app.services.images import img_url
+
+    jobs, kinds = [], []
+    if config.radarr:
+        jobs.append(_build_movie_items("all", None, config)); kinds.append("movie")
+    if config.sonarr:
+        jobs.append(_build_series_list("all", None, config)); kinds.append("series")
+    if config.lidarr:
+        jobs.append(_build_artists_list("all", None, config)); kinds.append("artist")
+    results = await asyncio.gather(*jobs, return_exceptions=True)
+
+    items: list[dict] = []
+    users: list = []
+    for kind, res in zip(kinds, results):
+        if isinstance(res, Exception):
+            continue
+        rows, res_users = res[0], res[1]
+        users = users or res_users
+        for r in rows:
+            if kind == "movie":
+                id_, title, size, sub, href = r.radarr_id, r.title, r.file_size_bytes or 0, r.year, "/movies"
+            elif kind == "series":
+                id_, title, size, sub, href = r.sonarr_id, r.title, r.total_size_bytes or 0, r.year, f"/series/{r.sonarr_id}"
+            else:
+                id_, title, size, sub, href = r.lidarr_id, r.name, r.total_size_bytes or 0, "Artist", f"/music/artist/{r.lidarr_id}"
+            ver = r.image_versions.get("poster")
+            items.append({
+                "kind": kind, "title": title, "size": size, "sub": sub, "href": href,
+                "ws": r.watch_status,
+                "img": img_url(kind, id_, "poster", 240, ver) if ver else None,
+            })
+    return items, users
+
+
+@router.get("/shelves", response_class=HTMLResponse)
+async def shelves_partial(request: Request):
+    """HTMX partial: poster shelves on the overview page."""
+    config = get_config()
+    items, users = await _shelf_items(config)
+    by_size = sorted(items, key=lambda i: i["size"], reverse=True)
+    watched_all = [i for i in by_size if i["ws"] and i["ws"].watched_by_all and i["kind"] != "artist"]
+    in_progress = [
+        i for i in by_size
+        if i["ws"] and any(i["ws"].partial_per_user.values()) and not i["ws"].watched_by_all
+    ]
+    shelves = [
+        ("home.watched_all", watched_all[:16], sum(i["size"] for i in watched_all)),
+        ("home.biggest", by_size[:16], None),
+        ("home.in_progress", in_progress[:16], None),
+    ]
+    return templates.TemplateResponse(
+        request, "partials/shelves.html", {"shelves": [s for s in shelves if s[1]], "users": users}
+    )

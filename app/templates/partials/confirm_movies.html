@@ -51,7 +51,9 @@
   <h3 class="drawer-section-title">{{ t('confirm.items_list') }}</h3>
   <ul class="drawer-list">
     {% for movie in selected %}
-    <li>
+    {% set pv = cover_versions(movie.get('images')).get('poster') %}
+    <li class="with-thumb">
+      {% if pv %}<img class="dthumb" src="{{ img_url('movie', movie.id, 'poster', 120, pv) }}" alt="" onerror="this.style.visibility='hidden'">{% endif %}
       <span class="title-cell">{{ movie.title }} ({{ movie.get('year', '?') }})</span>
       <span class="mono muted">
         {%- if movie.sizeOnDisk and movie.sizeOnDisk >= 1073741824 -%}{{ (movie.sizeOnDisk / 1073741824) | round(1) }} GB

@@ -13,7 +13,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from app.config import get_config, is_config_complete
 from app.database import init_db
 from app.version import __version__
-from app.routers import home, logs, movies, music, series
+from app.routers import home, images, logs, movies, music, series
 from app.routers import settings as settings_router
 from app.routers import auth as auth_router
 from app.services.auth import _COOKIE, get_session
@@ -96,6 +96,7 @@ templates.env.globals["app_version"] = __version__
 
 app.include_router(auth_router.router)
 app.include_router(home.router)
+app.include_router(images.router)
 app.include_router(settings_router.router)
 app.include_router(movies.router)
 app.include_router(series.router)

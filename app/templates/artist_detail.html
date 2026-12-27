@@ -1,0 +1,90 @@
+{% extends "base.html" %}
+{% from "partials/_poster.html" import wbadges, art, psize, trash %}
+{% block title %}{{ artist.name }} — Selectarr{% endblock %}
+{% block content %}
+{% set v = artist.image_versions %}
+{% set aid = artist.lidarr_id %}
+<section class="hero">
+  {% if v.get('fanart') %}<div class="hero-bg" style="background-image:url('{{ img_url('artist', aid, 'fanart', 1280, v.get('fanart')) }}')"></div>{% endif %}
+  <div class="hero-shade"></div>
+  <div class="hero-in">
+    <div class="hero-poster">{% call art(img_url('artist', aid, 'poster', 360, v.get('poster')) if v.get('poster') else None, artist.name, 'sq') %}{% endcall %}</div>
+    <div class="hero-body">
+      <div class="crumb"><a href="/music">{{ t('music.title') }}</a> › {{ artist.name }}</div>
+      <h1>{{ artist.name }}</h1>
+      <div class="hero-meta">
+        <span class="mono">{{ albums|length }} albums · {{ artist.track_count }} tracks · {{ artist.total_size_bytes|human_size }}</span>
+        {{ wbadges(artist.watch_status, users) }}
+      </div>
+    </div>
+    <div class="hero-actions">
+      <button type="button" class="btn btn-ghost-danger"
+        hx-post="/music/confirm" hx-target="#delete-area" hx-swap="innerHTML"
+        hx-vals='{"action":"artist","artist_id":"{{ aid }}"}'>
+        <span class="btn-icon">{{ trash() }}</span> {{ t('music.delete_artist') }}
+      </button>
+    </div>
+  </div>
+</section>
+
+<div class="mobile-actions">
+  <button type="button" class="btn btn-sm btn-ghost-danger"
+    hx-post="/music/confirm" hx-target="#delete-area" hx-swap="innerHTML"
+    hx-vals='{"action":"artist","artist_id":"{{ aid }}"}'>
+    <span class="btn-icon">{{ trash(13) }}</span> {{ t('music.delete_artist') }}
+  </button>
+</div>
+
+<div class="section-head">
+  <h2>Albums</h2>
+  <span style="flex:1"></span>
+  <span class="seg" role="group" aria-label="View">
+    <button type="button" class="on" onclick="artistView(this,'covers')">Covers</button>
+    <button type="button" onclick="artistView(this,'tracks')"
+      hx-get="/music/artists/{{ aid }}/albums" hx-target="#artist-tracks" hx-swap="innerHTML" hx-trigger="click once">Tracks</button>
+  </span>
+</div>
+
+<div id="artist-covers">
+{% if albums %}
+<form id="albums-grid-form">
+  <input type="hidden" name="action" value="album">
+  <input type="hidden" name="artist_id" value="{{ aid }}">
+  <div class="pgrid">
+    {% for al in albums %}
+    <label class="pcard">
+      <input class="alb-cb" type="checkbox" name="album_ids" value="{{ al.lidarr_id }}" data-size="{{ al.size_bytes or 0 }}">
+      {% call art(img_url('album', al.lidarr_id, 'cover', 360, al.image_versions.get('cover')) if al.image_versions.get('cover') else None, al.title, 'sq') %}
+        <span class="tl pcheck" aria-hidden="true"></span>
+        <span class="br">{{ psize(al.size_bytes, 2) }}</span>
+      {% endcall %}
+      <div class="ptitle" title="{{ al.title }}">{{ al.title }}</div>
+      <div class="pmeta"><span class="mono">{{ al.year or '—' }}</span><span>· {{ al.track_count }} tracks</span></div>
+    </label>
+    {% endfor %}
+  </div>
+  <div class="selbar" id="alb-selbar" hidden>
+    <span><b id="alb-sel-count">0</b> <span class="muted">albums ·</span> <b id="alb-sel-size">0 GB</b></span>
+    <button type="button" class="btn btn-sm btn-secondary hide-m" onclick="clearSelection('albums-grid-form')">{{ t('common.clear') }}</button>
+    <button type="button" class="btn btn-sm btn-danger"
+      hx-post="/music/confirm" hx-include="#albums-grid-form" hx-target="#delete-area" hx-swap="innerHTML">
+      <span class="btn-icon">{{ trash() }}</span>
+      {% if dry_run %}{{ t('common.preview_deletion') }}{% else %}{{ t('common.delete_selected') }}{% endif %}
+    </button>
+  </div>
+</form>
+<script>bindSelection('albums-grid-form', 'alb-cb', 'alb-selbar', 'alb-sel-count', 'alb-sel-size');</script>
+{% else %}
+<div class="empty-state">{{ t('music.no_albums') }}</div>
+{% endif %}
+</div>
+<div id="artist-tracks" hidden><p class="muted small">{{ t('common.loading') }}</p></div>
+
+<script>
+function artistView(btn, which) {
+  btn.parentNode.querySelectorAll('button').forEach(function (b) { b.classList.toggle('on', b === btn); });
+  document.getElementById('artist-covers').hidden = which !== 'covers';
+  document.getElementById('artist-tracks').hidden = which !== 'tracks';
+}
+</script>
+{% endblock %}

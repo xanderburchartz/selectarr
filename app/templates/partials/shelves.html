@@ -1,0 +1,21 @@
+{% from "partials/_poster.html" import wbadges, art, psize %}
+{% for key, items, total in shelves %}
+<section class="shelf">
+  <div class="shelf-head">
+    <h2>{{ t(key) }}</h2>
+    <span class="muted small mono">{{ items|length }}{% if total %} · {{ total|human_size }}{% endif %}</span>
+  </div>
+  <div class="shelf-row">
+    {% for i in items %}
+    <a class="pcard" href="{{ i.href }}">
+      {% call art(i.img, i.title, 'sq' if i.kind == 'artist' else '') %}
+        <span class="tr">{{ wbadges(i.ws, users) }}</span>
+        <span class="br">{{ psize(i.size, 10) }}</span>
+      {% endcall %}
+      <div class="ptitle" title="{{ i.title }}">{{ i.title }}</div>
+      <div class="pmeta"><span class="mono">{{ i.sub or '' }}</span></div>
+    </a>
+    {% endfor %}
+  </div>
+</section>
+{% endfor %}

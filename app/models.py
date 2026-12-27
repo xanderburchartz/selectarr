@@ -34,6 +34,9 @@ class MovieItem(BaseModel):
     file_size_bytes: Optional[int] = None
     watch_status: Optional[WatchStatus] = None
     language: Optional[str] = None
+    image_versions: dict[str, str] = {}  # coverType -> version token (poster, fanart, clearlogo)
+    genres: list[str] = []
+    runtime: Optional[int] = None
 
 
 class EpisodeItem(BaseModel):
@@ -48,6 +51,9 @@ class EpisodeItem(BaseModel):
     file_size_bytes: Optional[int] = None
     air_date: Optional[str] = None
     watch_status: Optional[WatchStatus] = None
+    runtime: Optional[int] = None
+    jf_id: Optional[str] = None  # Jellyfin episode item id (for the still)
+    jf_image_tag: Optional[str] = None
 
 
 class SeasonItem(BaseModel):
@@ -73,6 +79,9 @@ class SeriesItem(BaseModel):
     watch_status: Optional[WatchStatus] = None
     seasons: list[SeasonItem] = []
     language: Optional[str] = None
+    image_versions: dict[str, str] = {}
+    network: Optional[str] = None
+    episode_file_count: int = 0
 
 
 class TrackItem(BaseModel):
@@ -98,6 +107,7 @@ class AlbumItem(BaseModel):
     track_count: int
     size_bytes: int = 0
     tracks: list[TrackItem] = []
+    image_versions: dict[str, str] = {}
 
 
 class ArtistItem(BaseModel):
@@ -110,6 +120,8 @@ class ArtistItem(BaseModel):
     total_size_bytes: int = 0
     watch_status: Optional[WatchStatus] = None
     albums: list[AlbumItem] = []
+    image_versions: dict[str, str] = {}
+    track_count: int = 0
 
 
 # --- Delete API models ---

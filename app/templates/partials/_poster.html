@@ -1,0 +1,60 @@
+{# Shared macros for the poster UI. #}
+
+{% macro wbadges(ws, users) -%}
+<span class="wbadges">
+{%- for u in users -%}
+  {%- if ws is none -%}
+    <span class="wbadge x" title="{{ u.name }} · not in Jellyfin">{{ u.name[:1] }}</span>
+  {%- elif ws.per_user.get(u.id, false) -%}
+    <span class="wbadge w" title="{{ u.name }} · watched">{{ u.name[:1] }}</span>
+  {%- elif ws.partial_per_user.get(u.id, false) -%}
+    <span class="wbadge p" title="{{ u.name }} · partly watched">{{ u.name[:1] }}</span>
+  {%- else -%}
+    <span class="wbadge u" title="{{ u.name }} · unwatched">{{ u.name[:1] }}</span>
+  {%- endif -%}
+{%- endfor -%}
+</span>
+{%- endmacro %}
+
+{# Artwork with a title placeholder underneath; a missing image just disappears. #}
+{% macro art(src, title, cls='') -%}
+<div class="pimg {{ cls }}">
+  <div class="ph">{{ title }}</div>
+  {% if src %}<img src="{{ src }}" alt="" loading="lazy" decoding="async" onerror="this.remove()">{% endif %}
+  {{ caller() if caller else '' }}
+</div>
+{%- endmacro %}
+
+{% macro psize(b, big_gb=10) -%}
+{% if b %}<span class="psize {% if b >= big_gb * 1073741824 %}big{% endif %}">{{ b | human_size }}</span>{% endif %}
+{%- endmacro %}
+
+{% macro trash(size=14) -%}
+<svg viewBox="0 0 16 16" width="{{ size }}" height="{{ size }}" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M3 4.5h10M6.5 4.5V3a1 1 0 0 1 1-1h1a1 1 0 0 1 1 1v1.5M4.5 4.5l.7 8a1.5 1.5 0 0 0 1.5 1.4h2.6a1.5 1.5 0 0 0 1.5-1.4l.7-8"/><path d="M7 7v4M9 7v4"/></svg>
+{%- endmacro %}
+
+{# Grid/list toggle + sort. `target` is the container id, `url` the list endpoint. #}
+{% macro toolbar(count, noun, url, target, include, view, sort_by, sort_dir) -%}
+<div class="view-toolbar">
+  <span class="count"><b>{{ count }}</b> {{ noun }}</span>
+  <span style="flex:1"></span>
+  <span class="seg" role="group" aria-label="Sort">
+    <button type="button" class="{% if sort_by != 'size' %}on{% endif %}"
+      hx-get="{{ url }}" hx-target="#{{ target }}" hx-swap="innerHTML" hx-include="{{ include }}"
+      hx-vals='{"sort_by":"title"}'>Title</button>
+    <button type="button" class="{% if sort_by == 'size' %}on{% endif %}"
+      hx-get="{{ url }}" hx-target="#{{ target }}" hx-swap="innerHTML" hx-include="{{ include }}"
+      hx-vals='{"sort_by":"size","sort_dir":"{{ "asc" if sort_by == "size" and sort_dir != "asc" else "desc" }}"}'>Size{% if sort_by == 'size' %} {{ '▲' if sort_dir == 'asc' else '▼' }}{% endif %}</button>
+  </span>
+  <span class="seg seg-view" role="group" aria-label="View">
+    <button type="button" class="{% if view == 'grid' %}on{% endif %}" title="Poster grid"
+      onclick="setView('grid')" hx-get="{{ url }}" hx-target="#{{ target }}" hx-swap="innerHTML" hx-include="{{ include }}"
+      hx-vals='{"view":"grid","sort_by":"{{ sort_by or "" }}","sort_dir":"{{ sort_dir or "" }}"}'>
+      <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2.5" y="2.5" width="4.5" height="4.5"/><rect x="9" y="2.5" width="4.5" height="4.5"/><rect x="2.5" y="9" width="4.5" height="4.5"/><rect x="9" y="9" width="4.5" height="4.5"/></svg></button>
+    <button type="button" class="{% if view == 'list' %}on{% endif %}" title="List"
+      onclick="setView('list')" hx-get="{{ url }}" hx-target="#{{ target }}" hx-swap="innerHTML" hx-include="{{ include }}"
+      hx-vals='{"view":"list","sort_by":"{{ sort_by or "" }}","sort_dir":"{{ sort_dir or "" }}"}'>
+      <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M2.5 4h11M2.5 8h11M2.5 12h11"/></svg></button>
+  </span>
+</div>
+{%- endmacro %}

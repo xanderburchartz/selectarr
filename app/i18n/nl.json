@@ -121,5 +121,14 @@
   "lang.pt": "Português",
   "lang.fr": "Français",
   "lang.zh": "中文",
-  "lang.ar": "العربية"
+  "lang.ar": "العربية",
+  "common.clear": "Wissen",
+  "series.delete_series": "Serie verwijderen",
+  "series.delete_season": "Seizoen verwijderen",
+  "series.no_files": "Geen gedownloade afleveringen.",
+  "music.delete_artist": "Artiest verwijderen",
+  "music.no_albums": "Geen gedownloade albums.",
+  "home.biggest": "Grootste eerst",
+  "home.in_progress": "Bezig",
+  "home.watched_all": "Door iedereen gezien"
 }

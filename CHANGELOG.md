@@ -2,6 +2,39 @@
 
 All notable changes to Selectarr are documented here.
 
+## [0.3.0] — 2026-12-27
+
+### Added
+
+- **Poster view** — Movies, Series and Music now open as a poster grid with
+  per-user watch badges and the size on each card. Select cards to delete;
+  a sticky selection bar shows the count and total size. The previous table
+  is still available via the grid/list toggle (the choice is remembered).
+- **Series page** (`/series/{id}`) — fanart header, season tabs and episode
+  stills; delete the whole series, a season, or selected episodes.
+- **Artist page** (`/music/artist/{id}`) — album covers (multi-select) and
+  "Delete artist"; the track list is behind the "Tracks" toggle.
+- **Overview shelves** — "Watched by everyone", "Biggest first" and
+  "In progress", loaded after the stats so the page stays fast.
+- **Artwork in the confirm drawer**; on phones the drawer is a bottom sheet.
+- **Local artwork cache** (`/img/...`) — images are read from the *arr
+  `MediaCover` folders (the existing read-only `/arr/*` mounts), then the *arr
+  HTTP API, then Jellyfin (episode stills). Scaled with Pillow and cached in
+  `/config/cache/img`. No internet requests, so it works offline.
+
+### Fixed
+
+- **Jellyfin authentication** — Jellyfin 10.11+/12 rejects the legacy
+  `X-Emby-Token` header (401, e.g. on library refresh after a delete).
+  Selectarr now sends `Authorization: MediaBrowser … Token="…"`.
+
+### Changed
+
+- **No CDN** — HTMX 1.9.10 and the Geist fonts are bundled in the image.
+- Stylesheet URL carries the app version, so browsers pick up new CSS after
+  an update.
+- New dependency: `pillow`.
+
 ## [0.2.6] — 2026-07-19
 
 ### Fixed

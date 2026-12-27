@@ -7,6 +7,7 @@ from typing import Optional
 import httpx
 
 from app.models import UserInfo
+from app.version import __version__
 
 _CACHE_TTL = 300  # seconds
 _cache: dict[str, tuple[float, object]] = {}
@@ -23,10 +24,25 @@ def _cached(key: str, value: object | None = None, ttl: int = _CACHE_TTL):
     return None
 
 
+def _auth_header(token: str | None = None) -> str:
+    """Build the Jellyfin ``Authorization: MediaBrowser ...`` header value.
+
+    Jellyfin 12 rejects the legacy ``X-Emby-Token`` header (401); the token
+    must be sent inside the MediaBrowser authorization scheme instead.
+    """
+    value = (
+        f'MediaBrowser Client="Selectarr", Device="Selectarr",'
+        f' DeviceId="selectarr-server", Version="{__version__}"'
+    )
+    if token:
+        value += f', Token="{token}"'
+    return value
+
+
 def _client(url: str, api_key: str) -> httpx.AsyncClient:
     return httpx.AsyncClient(
         base_url=url.rstrip("/"),
-        headers={"X-Emby-Token": api_key},
+        headers={"Authorization": _auth_header(api_key)},
         timeout=30.0,
     )
 
@@ -203,12 +219,7 @@ class JellyfinService:
         cached = _cached(cache_key)
         if cached is not None:
             return cached
-        items = await self._get_items(
-            user_id,
-            "Episode",
-            parent_id=jellyfin_series_id,
-            extra_params={"Fields": "UserData,ParentIndexNumber,IndexNumber"},
-        )
+        items = await self._get_series_episode_items(user_id, jellyfin_series_id)
         result = {}
         for item in items:
             sn = item.get("ParentIndexNumber")
@@ -216,6 +227,34 @@ class JellyfinService:
             if sn is not None and en is not None:
                 result[(sn, en)] = item.get("UserData", {}).get("Played", False)
         _cached(cache_key, result)
+        return result
+
+    async def _get_series_episode_items(self, user_id: str, jellyfin_series_id: str) -> list[dict]:
+        """Raw Jellyfin episode items of one series (cached)."""
+        cache_key = f"jf_episode_items_{user_id}_{jellyfin_series_id}"
+        cached = _cached(cache_key)
+        if cached is not None:
+            return cached
+        items = await self._get_items(
+            user_id,
+            "Episode",
+            parent_id=jellyfin_series_id,
+            extra_params={"Fields": "UserData,ParentIndexNumber,IndexNumber"},
+        )
+        _cached(cache_key, items)
+        return items
+
+    async def get_episode_images(
+        self, user_id: str, jellyfin_series_id: str
+    ) -> dict[tuple[int, int], tuple[str, str]]:
+        """Return {(season, episode): (jellyfin_item_id, primary_image_tag)} for episodes with a still."""
+        items = await self._get_series_episode_items(user_id, jellyfin_series_id)
+        result = {}
+        for item in items:
+            sn, en = item.get("ParentIndexNumber"), item.get("IndexNumber")
+            tag = (item.get("ImageTags") or {}).get("Primary")
+            if sn is not None and en is not None and tag:
+                result[(sn, en)] = (item["Id"], tag)
         return result
 
     async def get_watched_episodes(
@@ -290,10 +329,7 @@ class JellyfinService:
 
     async def authenticate_user(self, username: str, password: str) -> Optional[dict]:
         """Validate credentials against Jellyfin. Returns session dict or None."""
-        auth_header = (
-            'MediaBrowser Client="Selectarr", Device="Selectarr",'
-            ' DeviceId="selectarr-server", Version="1.0.0"'
-        )
+        auth_header = _auth_header()
         try:
             async with httpx.AsyncClient(base_url=self.url, timeout=10.0) as client:
                 resp = await client.post(

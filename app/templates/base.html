@@ -6,9 +6,9 @@
   <title>{% block title %}Selectarr{% endblock %}</title>
   <link rel="icon" href="/static/favicon.ico" sizes="16x16 32x32 48x48" type="image/x-icon">
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
-  <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/css/selectarr.css" />
-  <script src="https://unpkg.com/htmx.org@1.9.10"></script>
+  <link rel="stylesheet" href="/static/css/fonts.css" />
+  <link rel="stylesheet" href="/static/css/selectarr.css?v={{ app_version }}" />
+  <script src="/static/js/htmx-1.9.10.min.js"></script>
   <script>
     function rowToggle(btn, targetId, url) {
       var el = document.getElementById(targetId);
@@ -19,6 +19,37 @@
         btn.classList.add('open');
         htmx.ajax('GET', url, {target: '#' + targetId, swap: 'innerHTML'});
       }
+    }
+    function setView(v) {
+      document.cookie = 'selectarr_view=' + v + '; path=/; max-age=31536000; samesite=lax';
+    }
+    function fmtSize(b) {
+      if (b >= 1099511627776) return (b / 1099511627776).toFixed(1) + ' TB';
+      if (b >= 1073741824) return (b / 1073741824).toFixed(1) + ' GB';
+      return Math.round(b / 1048576) + ' MB';
+    }
+    // Poster-grid selection: keeps the sticky selection bar in sync with the checkboxes.
+    function bindSelection(formId, cbClass, barId, countId, sizeId) {
+      var form = document.getElementById(formId);
+      if (!form) return;
+      function upd() {
+        var on = Array.from(form.querySelectorAll('input.' + cbClass + ':checked'));
+        var bar = document.getElementById(barId);
+        if (bar) bar.hidden = on.length === 0;
+        var grid = form.querySelector('.pgrid');
+        if (grid) grid.classList.toggle('selecting', on.length > 0);
+        var c = document.getElementById(countId); if (c) c.textContent = on.length;
+        var s = document.getElementById(sizeId);
+        if (s) s.textContent = fmtSize(on.reduce(function (a, cb) { return a + (+cb.dataset.size || 0); }, 0));
+      }
+      form.addEventListener('change', upd);
+      form._updSel = upd;
+      upd();
+    }
+    function clearSelection(formId) {
+      var form = document.getElementById(formId);
+      form.querySelectorAll('input[type=checkbox]').forEach(function (cb) { cb.checked = false; });
+      if (form._updSel) form._updSel();
     }
     function closeDrawer() {
       document.getElementById('delete-area').innerHTML = '';

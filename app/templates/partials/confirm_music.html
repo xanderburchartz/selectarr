@@ -28,6 +28,16 @@
   </div>
   {% endif %}
 
+  {% if action == 'album' and album_ids %}
+  <div class="drawer-hero" style="flex-wrap:wrap">
+    {% for alid in album_ids[:8] %}<img class="dthumb sq" style="width:48px;height:48px" src="{{ img_url('album', alid, 'cover', 120) }}" alt="" onerror="this.remove()">{% endfor %}
+  </div>
+  {% elif action == 'artist' and artist_ids %}
+  <div class="drawer-hero" style="flex-wrap:wrap">
+    {% for arid in artist_ids[:8] %}<img class="dthumb sq" style="width:48px;height:48px" src="{{ img_url('artist', arid, 'poster', 120) }}" alt="" onerror="this.remove()">{% endfor %}
+  </div>
+  {% endif %}
+
   <div class="drawer-stat-row">
     <div class="stat">
       <div class="stat-label">{{ t('confirm.scope') }}</div>

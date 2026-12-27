@@ -22,4 +22,6 @@
 
 {% include "partials/stats.html" %}
 
+<div id="shelves" hx-get="/shelves" hx-trigger="load" hx-swap="innerHTML"></div>
+
 {% endblock %}

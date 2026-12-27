@@ -13,9 +13,10 @@ from app.models import DeleteResult, DeleteResultItem, MovieItem
 from app.services.errors import ServiceError, classify_error, error_html
 from app.services.jellyfin import JellyfinService, make_watch_status_builder
 from app.services.radarr import RadarrService
+from app.services.images import cover_versions
 
 router = APIRouter(prefix="/movies", tags=["movies"])
-from app.templates_env import templates
+from app.templates_env import templates, view_mode as _view
 
 
 async def _refresh_after_movies_delete(
@@ -120,6 +121,9 @@ async def _build_movie_items(
                 file_size_bytes=size if size > 0 else None,
                 watch_status=build_ws(per_user) if tmdb_id else None,
                 language=language,
+                image_versions=cover_versions(rm.get("images")),
+                genres=(rm.get("genres") or [])[:2],
+                runtime=rm.get("runtime") or None,
             )
         )
 
@@ -139,6 +143,7 @@ async def movies_page(
     request: Request,
     filter: Optional[str] = None,
     user_id: Optional[str] = None,
+    view: Optional[str] = None,
     languages: Annotated[list[str], Query()] = [],
 ):
     """Full movies page."""
@@ -183,6 +188,9 @@ async def movies_page(
             "dry_run": config.dry_run,
             "available_languages": available_languages,
             "selected_languages": languages,
+            "view": _view(request, view),
+            "sort_by": None,
+            "sort_dir": None,
         },
     )
 
@@ -194,9 +202,10 @@ async def movies_list(
     user_id: Optional[str] = None,
     sort_by: Optional[str] = None,
     sort_dir: Optional[str] = None,
+    view: Optional[str] = None,
     languages: Annotated[list[str], Query()] = [],
 ):
-    """HTMX partial: filtered movie list."""
+    """HTMX partial: filtered movie list (poster grid or table)."""
     filter, user_id = _apply_user_defaults(request, filter, user_id)
     config = get_config()
     if not config.radarr:
@@ -220,6 +229,7 @@ async def movies_list(
             "dry_run": config.dry_run,
             "sort_by": sort_by,
             "sort_dir": sort_dir,
+            "view": _view(request, view),
         },
     )
 

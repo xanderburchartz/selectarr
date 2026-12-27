@@ -6,7 +6,7 @@ from typing import Annotated, Optional
 
 import httpx
 from fastapi import APIRouter, BackgroundTasks, Form, Request
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, RedirectResponse
 
 from app.config import get_config
 from app.database import log_action
@@ -20,9 +20,10 @@ from app.models import (
 from app.services.errors import ServiceError, classify_error, error_html
 from app.services.jellyfin import JellyfinService, make_watch_status_builder
 from app.services.lidarr import LidarrService
+from app.services.images import cover_versions
 
 router = APIRouter(prefix="/music", tags=["music"])
-from app.templates_env import templates
+from app.templates_env import templates, view_mode as _view
 
 
 async def _refresh_after_music_delete(
@@ -121,6 +122,8 @@ async def _build_artists_list(
                 album_count=stats.get("albumCount", 0),
                 total_size_bytes=stats.get("sizeOnDisk", 0),
                 watch_status=build_ws(per_user) if per_user else None,
+                image_versions=cover_versions(a.get("images")),
+                track_count=stats.get("trackFileCount", 0),
             )
         )
 
@@ -137,6 +140,7 @@ async def music_page(
     request: Request,
     filter: Optional[str] = None,
     user_id: Optional[str] = None,
+    view: Optional[str] = None,
 ):
     """Full music/artists page."""
     filter, user_id = _apply_user_defaults(request, filter, user_id)
@@ -176,6 +180,9 @@ async def music_page(
             "filter_options": filter_options,
             "jellyfin_warning": jellyfin_warning,
             "dry_run": config.dry_run,
+            "view": _view(request, view),
+            "sort_by": None,
+            "sort_dir": None,
         },
     )
 
@@ -187,8 +194,9 @@ async def music_list(
     user_id: Optional[str] = None,
     sort_by: Optional[str] = None,
     sort_dir: Optional[str] = None,
+    view: Optional[str] = None,
 ):
-    """HTMX partial: filtered artists list."""
+    """HTMX partial: filtered artists list (poster grid or table)."""
     filter, user_id = _apply_user_defaults(request, filter, user_id)
     config = get_config()
     if not config.lidarr:
@@ -212,6 +220,7 @@ async def music_list(
             "dry_run": config.dry_run,
             "sort_by": sort_by,
             "sort_dir": sort_dir,
+            "view": _view(request, view),
         },
     )
 
@@ -232,19 +241,7 @@ async def albums_list(
     except httpx.HTTPError as exc:
         return HTMLResponse(error_html(classify_error("Lidarr", exc)))
 
-    albums = [
-        AlbumItem(
-            lidarr_id=a["id"],
-            title=a["title"],
-            year=a.get("releaseDate", "")[:4] and int(a["releaseDate"][:4]) or None,
-            mb_id=a.get("foreignAlbumId"),
-            has_files=a.get("statistics", {}).get("trackFileCount", 0) > 0,
-            track_count=a.get("statistics", {}).get("trackFileCount", 0),
-            size_bytes=a.get("statistics", {}).get("sizeOnDisk", 0),
-        )
-        for a in raw_albums
-        if a.get("statistics", {}).get("trackFileCount", 0) > 0
-    ]
+    albums = _album_items(raw_albums)
     if sort_by == "size":
         albums.sort(key=lambda a: a.size_bytes or 0, reverse=(sort_dir != "asc"))
     else:
@@ -255,6 +252,24 @@ async def albums_list(
         "partials/albums_list.html",
         {"albums": albums, "artist_id": lidarr_id, "sort_by": sort_by, "sort_dir": sort_dir},
     )
+
+
+def _album_items(raw_albums: list[dict]) -> list[AlbumItem]:
+    """Albums that have files on disk."""
+    return [
+        AlbumItem(
+            lidarr_id=a["id"],
+            title=a["title"],
+            year=a.get("releaseDate", "")[:4] and int(a["releaseDate"][:4]) or None,
+            mb_id=a.get("foreignAlbumId"),
+            has_files=a.get("statistics", {}).get("trackFileCount", 0) > 0,
+            track_count=a.get("statistics", {}).get("trackFileCount", 0),
+            size_bytes=a.get("statistics", {}).get("sizeOnDisk", 0),
+            image_versions=cover_versions(a.get("images")),
+        )
+        for a in raw_albums
+        if a.get("statistics", {}).get("trackFileCount", 0) > 0
+    ]
 
 
 @router.get("/albums/{album_id}/tracks", response_class=HTMLResponse)
@@ -563,3 +578,33 @@ async def api_list_artists(
     """Return artists from Lidarr enriched with Jellyfin play status."""
     artists, _, _, _ = await _build_artists_list(filter, user_id)
     return artists
+
+
+# ── Poster UI: artist detail page ────────────────────────────────────────────
+
+
+@router.get("/artist/{lidarr_id:int}", response_class=HTMLResponse)
+async def artist_detail(request: Request, lidarr_id: int):
+    """Artist page with fanart header and a grid of album covers."""
+    config = get_config()
+    if not config.lidarr:
+        return templates.TemplateResponse(request, "error.html", {"message": "Lidarr is not configured."})
+    try:
+        artists, users, _, _ = await _build_artists_list("all", None, config)
+    except ServiceError as exc:
+        return templates.TemplateResponse(request, "error.html", {"message": str(exc)})
+    artist = next((a for a in artists if a.lidarr_id == lidarr_id), None)
+    if artist is None:
+        # e.g. the page reloads after the artist was deleted
+        return RedirectResponse("/music", status_code=302)
+    lidarr = LidarrService(config.lidarr.url, config.lidarr.api_key)
+    try:
+        albums = _album_items(await lidarr.get_albums(lidarr_id))
+    except httpx.HTTPError as exc:
+        return templates.TemplateResponse(request, "error.html", {"message": classify_error("Lidarr", exc)})
+    albums.sort(key=lambda a: a.year or 0)
+    return templates.TemplateResponse(
+        request,
+        "artist_detail.html",
+        {"artist": artist, "albums": albums, "users": users, "dry_run": config.dry_run},
+    )

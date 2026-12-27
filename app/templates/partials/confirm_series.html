@@ -28,6 +28,12 @@
   </div>
   {% endif %}
 
+  {% if sonarr_id %}
+  <div class="drawer-hero">
+    <img src="{{ img_url('series', sonarr_id, 'poster', 120) }}" alt="" onerror="this.parentNode.remove()">
+  </div>
+  {% endif %}
+
   <div class="drawer-stat-row">
     <div class="stat">
       <div class="stat-label">{{ t('confirm.scope') }}</div>

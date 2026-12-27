@@ -121,5 +121,14 @@
   "lang.pt": "Português",
   "lang.fr": "Français",
   "lang.zh": "中文",
-  "lang.ar": "العربية"
+  "lang.ar": "العربية",
+  "common.clear": "Clear",
+  "series.delete_series": "Delete series",
+  "series.delete_season": "Delete season",
+  "series.no_files": "No downloaded episodes.",
+  "music.delete_artist": "Delete artist",
+  "music.no_albums": "No downloaded albums.",
+  "home.biggest": "Biggest first",
+  "home.in_progress": "In progress",
+  "home.watched_all": "Watched by everyone"
 }

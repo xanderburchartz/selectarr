@@ -5,7 +5,7 @@ from typing import Annotated, Optional
 
 import httpx
 from fastapi import APIRouter, BackgroundTasks, Form, Query, Request
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, RedirectResponse
 
 from app.config import get_config
 from app.database import log_action
@@ -19,9 +19,10 @@ from app.models import (
 from app.services.errors import ServiceError, classify_error, error_html
 from app.services.jellyfin import JellyfinService, make_watch_status_builder
 from app.services.sonarr import SonarrService
+from app.services.images import cover_versions
 
 router = APIRouter(prefix="/series", tags=["series"])
-from app.templates_env import templates
+from app.templates_env import templates, view_mode as _view
 
 
 async def _refresh_after_series_delete(config, sonarr_id: int, title: str) -> None:
@@ -91,6 +92,9 @@ def _build_series_item(
         watch_status=build_ws(per_user, partial_per_user) if per_user is not None else None,
         seasons=seasons,
         language=language,
+        image_versions=cover_versions(s.get("images")),
+        network=s.get("network") or None,
+        episode_file_count=stats.get("episodeFileCount", 0),
     )
 
 
@@ -170,6 +174,7 @@ async def series_page(
     request: Request,
     filter: Optional[str] = None,
     user_id: Optional[str] = None,
+    view: Optional[str] = None,
     languages: Annotated[list[str], Query()] = [],
 ):
     """Full series page."""
@@ -214,6 +219,9 @@ async def series_page(
             "dry_run": config.dry_run,
             "available_languages": available_languages,
             "selected_languages": languages,
+            "view": _view(request, view),
+            "sort_by": None,
+            "sort_dir": None,
         },
     )
 
@@ -225,9 +233,10 @@ async def series_list(
     user_id: Optional[str] = None,
     sort_by: Optional[str] = None,
     sort_dir: Optional[str] = None,
+    view: Optional[str] = None,
     languages: Annotated[list[str], Query()] = [],
 ):
-    """HTMX partial: filtered series list."""
+    """HTMX partial: filtered series list (poster grid or table)."""
     filter, user_id = _apply_user_defaults(request, filter, user_id)
     config = get_config()
     if not config.sonarr:
@@ -251,18 +260,17 @@ async def series_list(
             "dry_run": config.dry_run,
             "sort_by": sort_by,
             "sort_dir": sort_dir,
+            "view": _view(request, view),
         },
     )
 
 
-@router.get("/{sonarr_id}/seasons", response_class=HTMLResponse)
-async def seasons_list(
-    request: Request,
-    sonarr_id: int,
-    sort_by: Optional[str] = None,
-    sort_dir: Optional[str] = None,
-):
-    """HTMX partial: seasons for a series with episode file counts and watch status."""
+async def _load_seasons(sonarr_id: int):
+    """Seasons with files for one series, with per-user watch status.
+
+    Returns (series_raw, seasons, users, jf_series_id).
+    Raises LookupError (unknown series) or ServiceError (Sonarr unreachable).
+    """
     config = get_config()
     jf, sonarr = _get_services(config)
 
@@ -270,10 +278,10 @@ async def seasons_list(
         all_series = await sonarr.get_series()
         series = next((s for s in all_series if s["id"] == sonarr_id), None)
         if not series:
-            return HTMLResponse("<p class='error'>Series not found.</p>")
+            raise LookupError("Series not found.")
         episode_files = await sonarr.get_episode_files(sonarr_id)
     except httpx.HTTPError as exc:
-        return HTMLResponse(error_html(classify_error("Sonarr", exc)))
+        raise ServiceError(classify_error("Sonarr", exc)) from exc
 
     tvdb_id = str(series.get("tvdbId", "")) or None
 
@@ -337,6 +345,25 @@ async def seasons_list(
             )
         )
 
+    seasons.sort(key=lambda x: x.number)
+    return series, seasons, users, jf_series_id
+
+
+@router.get("/{sonarr_id}/seasons", response_class=HTMLResponse)
+async def seasons_list(
+    request: Request,
+    sonarr_id: int,
+    sort_by: Optional[str] = None,
+    sort_dir: Optional[str] = None,
+):
+    """HTMX partial: seasons for a series with episode file counts and watch status."""
+    try:
+        series, seasons, users, jf_series_id = await _load_seasons(sonarr_id)
+    except LookupError as exc:
+        return HTMLResponse(f"<p class='error'>{exc}</p>")
+    except ServiceError as exc:
+        return HTMLResponse(error_html(str(exc)))
+
     if sort_by == "size":
         seasons.sort(key=lambda x: x.size_bytes or 0, reverse=(sort_dir != "asc"))
     else:
@@ -357,16 +384,11 @@ async def seasons_list(
     )
 
 
-@router.get("/{sonarr_id}/seasons/{season_number}/episodes", response_class=HTMLResponse)
-async def episodes_list(
-    request: Request,
-    sonarr_id: int,
-    season_number: int,
-    jf_series_id: Optional[str] = None,
-    sort_by: Optional[str] = None,
-    sort_dir: Optional[str] = None,
-):
-    """HTMX partial: episodes for a specific season with watch status."""
+async def _load_episodes(sonarr_id: int, season_number: int, jf_series_id: Optional[str]):
+    """Downloaded episodes of one season with watch status and Jellyfin still.
+
+    Returns (episodes, users). Raises ServiceError when Sonarr is unreachable.
+    """
     config = get_config()
     jf, sonarr = _get_services(config)
 
@@ -374,11 +396,12 @@ async def episodes_list(
         episodes_raw = await sonarr.get_episodes(sonarr_id)
         episode_files = await sonarr.get_episode_files(sonarr_id)
     except httpx.HTTPError as exc:
-        return HTMLResponse(error_html(classify_error("Sonarr", exc)))
+        raise ServiceError(classify_error("Sonarr", exc)) from exc
 
     # Fetch Jellyfin episode watch data — graceful degradation on failure.
     users: list = []
     ep_watch: dict[tuple[int, int], dict[str, bool]] = {}
+    ep_images: dict[tuple[int, int], tuple[str, str]] = {}
     if jf_series_id:
         try:
             users = await jf.get_users()
@@ -386,6 +409,8 @@ async def episodes_list(
                 ewd = await jf.get_episode_watch_data(user.id, jf_series_id)
                 for key, played in ewd.items():
                     ep_watch.setdefault(key, {})[user.id] = played
+            if users:
+                ep_images = await jf.get_episode_images(users[0].id, jf_series_id)
         except Exception:
             pass
 
@@ -396,6 +421,10 @@ async def episodes_list(
     episodes = []
     for ep in episodes_raw:
         if ep.get("seasonNumber") != season_number:
+            continue
+        # Only show downloaded episodes — ones without a file can't be deleted
+        # and just clutter the list (consistent with the season and movie lists).
+        if not ep.get("hasFile"):
             continue
         key = (ep["seasonNumber"], ep["episodeNumber"])
         per_user = ep_watch.get(key, {})
@@ -411,8 +440,30 @@ async def episodes_list(
                 file_size_bytes=file_size_by_id.get(ep.get("episodeFileId") or 0) or None,
                 air_date=ep.get("airDate"),
                 watch_status=ws,
+                runtime=ep.get("runtime") or None,
+                jf_id=ep_images.get(key, (None, None))[0],
+                jf_image_tag=ep_images.get(key, (None, None))[1],
             )
         )
+
+    episodes.sort(key=lambda e: e.episode_number)
+    return episodes, users
+
+
+@router.get("/{sonarr_id}/seasons/{season_number}/episodes", response_class=HTMLResponse)
+async def episodes_list(
+    request: Request,
+    sonarr_id: int,
+    season_number: int,
+    jf_series_id: Optional[str] = None,
+    sort_by: Optional[str] = None,
+    sort_dir: Optional[str] = None,
+):
+    """HTMX partial: episodes for a specific season with watch status."""
+    try:
+        episodes, users = await _load_episodes(sonarr_id, season_number, jf_series_id)
+    except ServiceError as exc:
+        return HTMLResponse(error_html(str(exc)))
 
     if sort_by == "size":
         episodes.sort(key=lambda e: e.file_size_bytes or 0, reverse=(sort_dir != "asc"))
@@ -654,3 +705,86 @@ async def api_list_series(
     """Return series from Sonarr enriched with Jellyfin watch status."""
     series, _, _, _, _ = await _build_series_list(filter, user_id, languages=languages)
     return series
+
+
+# ── Poster UI: series detail page ────────────────────────────────────────────
+
+
+@router.get("/{sonarr_id:int}", response_class=HTMLResponse)
+async def series_detail(request: Request, sonarr_id: int, season: Optional[int] = None):
+    """Series page with fanart header, season picker and episode stills."""
+    config = get_config()
+    if not config.sonarr:
+        return templates.TemplateResponse(request, "error.html", {"message": "Sonarr is not configured."})
+    try:
+        series, seasons, users, jf_series_id = await _load_seasons(sonarr_id)
+    except LookupError:
+        # e.g. the page reloads after the whole series was deleted
+        return RedirectResponse("/series", status_code=302)
+    except ServiceError as exc:
+        return templates.TemplateResponse(request, "error.html", {"message": str(exc)})
+
+    # Series-level badges from the season results: watched when every season is.
+    build_ws = make_watch_status_builder(users)
+    per_user: dict[str, bool] = {}
+    partial: dict[str, bool] = {}
+    for u in users:
+        states = [s.watch_status for s in seasons if s.watch_status]
+        full = bool(states) and all(ws.per_user.get(u.id) for ws in states)
+        some = any(ws.per_user.get(u.id) or ws.partial_per_user.get(u.id) for ws in states)
+        per_user[u.id] = full
+        if some and not full:
+            partial[u.id] = True
+    series_ws = build_ws(per_user, partial) if users else None
+
+    current = season if any(s.number == season for s in seasons) else (seasons[0].number if seasons else None)
+    stats = series.get("statistics", {})
+    return templates.TemplateResponse(
+        request,
+        "series_detail.html",
+        {
+            "series": series,
+            "sonarr_id": sonarr_id,
+            "versions": cover_versions(series.get("images")),
+            "stats": stats,
+            "seasons": seasons,
+            "users": users,
+            "series_ws": series_ws,
+            "jf_series_id": jf_series_id or "",
+            "current_season": current,
+            "dry_run": config.dry_run,
+        },
+    )
+
+
+@router.get("/{sonarr_id:int}/seasons/{season_number:int}/grid", response_class=HTMLResponse)
+async def season_grid(request: Request, sonarr_id: int, season_number: int, jf_series_id: Optional[str] = None):
+    """HTMX partial: episode stills of one season, selectable for deletion."""
+    config = get_config()
+    try:
+        episodes, users = await _load_episodes(sonarr_id, season_number, jf_series_id)
+    except ServiceError as exc:
+        return HTMLResponse(error_html(str(exc)))
+    season_ws = None
+    if users and episodes:
+        build_ws = make_watch_status_builder(users)
+        per_user, partial = {}, {}
+        for u in users:
+            played = [bool(e.watch_status and e.watch_status.per_user.get(u.id)) for e in episodes]
+            per_user[u.id] = all(played)
+            if any(played) and not all(played):
+                partial[u.id] = True
+        season_ws = build_ws(per_user, partial)
+    return templates.TemplateResponse(
+        request,
+        "partials/season_grid.html",
+        {
+            "episodes": episodes,
+            "users": users,
+            "sonarr_id": sonarr_id,
+            "season_number": season_number,
+            "season_ws": season_ws,
+            "season_size": sum(e.file_size_bytes or 0 for e in episodes),
+            "dry_run": config.dry_run,
+        },
+    )

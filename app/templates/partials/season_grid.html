@@ -1,0 +1,49 @@
+{% from "partials/_poster.html" import wbadges, art, psize, trash %}
+<div class="section-head">
+  <h2>{{ t('col.season') }} {{ season_number }}</h2>
+  {{ wbadges(season_ws, users) }}
+  <span class="muted small mono">{{ episodes|length }} eps · {{ season_size|human_size }}</span>
+  <span style="flex:1"></span>
+  <button type="button" class="btn btn-sm btn-ghost-danger"
+    hx-post="/series/confirm" hx-target="#delete-area" hx-swap="innerHTML"
+    hx-vals='{"action":"season","sonarr_id":"{{ sonarr_id }}","season_number":"{{ season_number }}"}'>
+    <span class="btn-icon">{{ trash(13) }}</span> {{ t('series.delete_season') }}
+  </button>
+</div>
+{% if episodes %}
+<form id="eps-form">
+  <input type="hidden" name="action" value="episode">
+  <input type="hidden" name="sonarr_id" value="{{ sonarr_id }}">
+  <div class="pgrid wide">
+    {% for ep in episodes %}
+    {% set still = img_url('episode', ep.jf_id, 'still', 480, ep.jf_image_tag) if ep.jf_id else None %}
+    <label class="pcard">
+      {% if ep.episode_file_id %}
+      <input class="ep-cb" type="checkbox" name="episode_file_ids" value="{{ ep.episode_file_id }}" data-size="{{ ep.file_size_bytes or 0 }}">
+      {% endif %}
+      {% call art(still, 'E' ~ '%02d'|format(ep.episode_number), 'still') %}
+        {% if ep.episode_file_id %}<span class="tl pcheck" aria-hidden="true"></span>{% endif %}
+        <span class="tr">{{ wbadges(ep.watch_status, users) }}</span>
+        <span class="br">{{ psize(ep.file_size_bytes, 3) }}</span>
+      {% endcall %}
+      <div style="min-width:0">
+        <div class="ep-num">S{{ '%02d'|format(season_number) }}E{{ '%02d'|format(ep.episode_number) }}{% if ep.runtime %} · {{ ep.runtime }} min{% endif %}</div>
+        <div class="ptitle" style="margin-top:2px" title="{{ ep.title }}">{{ ep.title or '—' }}</div>
+      </div>
+    </label>
+    {% endfor %}
+  </div>
+  <div class="selbar" id="eps-selbar" hidden>
+    <span><b id="eps-sel-count">0</b> <span class="muted">episodes ·</span> <b id="eps-sel-size">0 GB</b></span>
+    <button type="button" class="btn btn-sm btn-secondary hide-m" onclick="clearSelection('eps-form')">{{ t('common.clear') }}</button>
+    <button type="button" class="btn btn-sm btn-danger"
+      hx-post="/series/confirm" hx-include="#eps-form" hx-target="#delete-area" hx-swap="innerHTML">
+      <span class="btn-icon">{{ trash() }}</span>
+      {% if dry_run %}{{ t('common.preview_deletion') }}{% else %}{{ t('common.delete_selected') }}{% endif %}
+    </button>
+  </div>
+</form>
+<script>bindSelection('eps-form', 'ep-cb', 'eps-selbar', 'eps-sel-count', 'eps-sel-size');</script>
+{% else %}
+<div class="empty-state">{{ t('series.no_files') }}</div>
+{% endif %}

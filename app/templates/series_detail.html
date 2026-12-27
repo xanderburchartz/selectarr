@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% from "partials/_poster.html" import wbadges, art, trash %}
+{% block title %}{{ series.title }} — Selectarr{% endblock %}
+{% block content %}
+{% set v = versions %}
+<section class="hero">
+  {% if v.get('fanart') %}<div class="hero-bg" style="background-image:url('{{ img_url('series', sonarr_id, 'fanart', 1280, v.get('fanart')) }}')"></div>{% endif %}
+  <div class="hero-shade"></div>
+  <div class="hero-in">
+    <div class="hero-poster">{% call art(img_url('series', sonarr_id, 'poster', 360, v.get('poster')) if v.get('poster') else None, series.title) %}{% endcall %}</div>
+    <div class="hero-body">
+      <div class="crumb"><a href="/series">{{ t('series.title') }}</a> › {{ series.title }}</div>
+      {% if v.get('clearlogo') %}
+        <img class="hero-logo" src="{{ img_url('series', sonarr_id, 'logo', 480, v.get('clearlogo')) }}" alt="{{ series.title }}" onerror="this.nextElementSibling.hidden=false;this.remove()">
+        <h1 hidden>{{ series.title }}</h1>
+      {% else %}<h1>{{ series.title }}</h1>{% endif %}
+      <div class="hero-meta">
+        <span class="mono">{{ series.year }}</span>
+        {% if series.network %}<span>{{ series.network }}</span>{% endif %}
+        <span class="mono">{{ seasons|length }} seasons · {{ stats.episodeFileCount or 0 }} eps · {{ stats.sizeOnDisk|human_size }}</span>
+        {{ wbadges(series_ws, users) }}
+      </div>
+    </div>
+    <div class="hero-actions">
+      <button type="button" class="btn btn-ghost-danger"
+        hx-post="/series/confirm" hx-target="#delete-area" hx-swap="innerHTML"
+        hx-vals='{"action":"series","sonarr_id":"{{ sonarr_id }}"}'>
+        <span class="btn-icon">{{ trash() }}</span> {{ t('series.delete_series') }}
+      </button>
+    </div>
+  </div>
+</section>
+
+<div class="mobile-actions">
+  <button type="button" class="btn btn-sm btn-ghost-danger"
+    hx-post="/series/confirm" hx-target="#delete-area" hx-swap="innerHTML"
+    hx-vals='{"action":"series","sonarr_id":"{{ sonarr_id }}"}'>
+    <span class="btn-icon">{{ trash(13) }}</span> {{ t('series.delete_series') }}
+  </button>
+</div>
+
+{% if seasons %}
+<div class="season-tabs" role="tablist">
+  {% for s in seasons %}
+  {% set ws = s.watch_status %}
+  <button type="button" role="tab" class="season-tab {% if s.number == current_season %}on{% endif %}"
+    hx-get="/series/{{ sonarr_id }}/seasons/{{ s.number }}/grid?jf_series_id={{ jf_series_id }}"
+    hx-target="#season-panel" hx-swap="innerHTML"
+    onclick="this.parentNode.querySelectorAll('.season-tab').forEach(function(b){b.classList.remove('on')});this.classList.add('on');history.replaceState(null,'','?season={{ s.number }}')">
+    <div class="t">{{ t('col.season') }} {{ s.number }}</div>
+    <div class="m"><span>{{ s.episode_file_count }} eps</span><span>{{ s.size_bytes|human_size }}</span></div>
+    <div class="minibar"><b style="width:{% if ws and users %}{{ (100 * (ws.per_user.values() | select | list | length) / (users|length)) | round }}{% else %}0{% endif %}%"></b></div>
+  </button>
+  {% endfor %}
+</div>
+
+<div id="season-panel"
+  hx-get="/series/{{ sonarr_id }}/seasons/{{ current_season }}/grid?jf_series_id={{ jf_series_id }}"
+  hx-trigger="load" hx-swap="innerHTML">
+  <p class="muted small">{{ t('common.loading') }}</p>
+</div>
+{% else %}
+<div class="empty-state">{{ t('series.no_files') }}</div>
+{% endif %}
+{% endblock %}
