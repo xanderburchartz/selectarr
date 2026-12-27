@@ -245,14 +245,27 @@ Set `arr-net` to the network name your \*arr stack uses, then you can use contai
 
 ## What you'll see
 
-![Selectarr Overview page — dark theme, showing the left sidebar navigation and the library statistics dashboard with Movies, Series, and Music panels](docs/screenshot.png)
+![Selectarr Overview — library totals per service, followed by poster shelves: Biggest first and In progress](docs/screenshots/overview.jpg)
 
-The left sidebar has five items:
+The left sidebar (a bottom bar on phones) has these items:
 
-- **Home** — library overview with total counts and sizes per service
-- **Movies** — browse downloaded movies; filter by watch status; select and delete
-- **Series** — expandable tree of series → seasons → episodes with per-level deletion
-- **Music** — expandable tree of artists → albums → tracks
+- **Overview** — library totals per service, free disk space, and poster shelves: *Watched by everyone*, *Biggest first* and *In progress*
+- **Movies** — poster grid of downloaded movies; filter by watch status; click posters to select, then delete
+- **Series** — poster grid; open a series for its seasons and episode stills, and delete a whole series, a season or single episodes
+- **Music** — artist grid; open an artist for album covers, and delete the artist, selected albums or (via *Tracks*) single tracks
+- **Logs** and **Settings**
+
+Every poster shows the size on disk and one badge per Jellyfin user: filled green is watched, a green ring is partly watched, grey is unwatched.
+
+![Series page — fanart header, season tabs and episode stills with per-user watch badges](docs/screenshots/series-detail.jpg)
+
+Prefer a table? The grid/list toggle above each grid switches to the compact list (your choice is remembered).
+
+![Movies as a list, sorted by size](docs/screenshots/movies-list.jpg)
+
+Nothing is deleted until you confirm in the drawer that slides in:
+
+![Confirmation drawer listing the selected movies with posters and the space that would be freed](docs/screenshots/confirm-drawer.jpg)
 
 > **Dry-run mode is on by default.** The delete button reads "Simulate" until you turn off dry-run in Settings. This lets you preview exactly what would be removed before anything is actually deleted.
 

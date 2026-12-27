@@ -1,9 +1,20 @@
 # Selectarr
 
-A manual media management tool that integrates **Jellyfin**, **Radarr**, **Sonarr**, and **Lidarr**. Browse your library filtered by watch status and selectively delete media at any level of granularity — with a mandatory confirmation step and optional dry-run mode.
+A manual media management tool that integrates **Jellyfin**, **Radarr**, **Sonarr**, and **Lidarr**. Browse your library as a poster wall, see at a glance who has watched what, and selectively delete media at any level of granularity — with a mandatory confirmation step and optional dry-run mode.
+
+![Movies as a poster grid: per-user watch badges, size on each poster, three movies selected and a selection bar showing 26.8 GB](docs/screenshots/movies-grid.jpg)
+
+| Series page | Confirm before delete | On a phone |
+|---|---|---|
+| ![Series page with fanart header, season tabs and episode stills, two episodes selected](docs/screenshots/series-detail.jpg) | ![Dry-run confirmation drawer listing three movies with posters and the space that would be freed](docs/screenshots/confirm-drawer.jpg) | ![Movies poster grid on a phone with bottom navigation](docs/screenshots/phone-movies.jpg) |
 
 ## Features
 
+- **Poster view** — movies, series and artists as a poster grid with the size on each card; switch to a compact list with one click
+- **Per-user watch badges** — one initial per Jellyfin user on every poster: watched, partly watched or unwatched
+- **Series and artist pages** — fanart header, season tabs with episode stills, album covers; delete a whole series, a season, single episodes, an artist or selected albums
+- **Overview shelves** — "Watched by everyone", "Biggest first" and "In progress": the obvious candidates to clean up
+- **Works offline** — artwork comes from your own *arr and Jellyfin servers and is cached locally; no CDN, no internet lookups
 - **Movie management** — browse and delete movies via Radarr
 - **Series management** — delete at series, season, or individual episode level via Sonarr
 - **Music management** — delete artists, albums, or individual tracks via Lidarr
@@ -11,11 +22,12 @@ A manual media management tool that integrates **Jellyfin**, **Radarr**, **Sonar
 - **Dry-run mode** — enabled by default; preview what would be deleted without touching any files
 - **Activity log** — every action is logged with timestamp, type, title, level, and result
 - **REST API** — full OpenAPI/Swagger documentation at `/docs`
-- **HTMX UI** — responsive web interface with no JavaScript framework
+- **HTMX UI** — responsive web interface (desktop and phone) with no JavaScript framework
+- **Jellyfin sign-in** — log in with your Jellyfin account; no separate user database
 
 ## Stack
 
-- Python 3.11+ · FastAPI · Uvicorn · HTMX · Jinja2 · Pico CSS · SQLite
+- Python 3.11+ · FastAPI · Uvicorn · HTMX · Jinja2 · Pillow · SQLite
 
 ## Installation
 
@@ -79,6 +91,10 @@ add_import_exclusion: true
 
 Services are optional — omit any *arr block to disable that tab.
 
+### Artwork
+
+Posters, fanart and album covers are read from the *arr `MediaCover` folders when you mount the *arr config directories (the same read-only mounts used for API-key auto-discovery, see `docker-compose.yml`). Without those mounts Selectarr fetches them from the *arr API instead; episode stills come from Jellyfin. Scaled copies are cached in `/config/cache/img` — safe to delete, they are rebuilt on demand.
+
 ### Finding API keys
 
 - **Jellyfin**: Dashboard → API Keys → Add API Key
@@ -86,9 +102,9 @@ Services are optional — omit any *arr block to disable that tab.
 
 ## Usage
 
-1. Navigate to **Movies**, **Series**, or **Music**.
+1. Navigate to **Movies**, **Series**, or **Music** (or start from a shelf on the Overview).
 2. Use the filter dropdown to narrow the list by watch status.
-3. Select items using the checkboxes (or use "Select all").
+3. Click posters to select them. Open a series or artist for seasons, episodes and albums. Prefer a table? Use the list toggle.
 4. Click **Preview deletion** — a confirmation summary appears.
 5. Review the list, then click **Confirm — Delete now** (or **Simulate** in dry-run mode).
 6. Check the **Logs** tab to review past actions.
@@ -128,6 +144,7 @@ app/
 ├── database.py        # SQLite activity log (aiosqlite)
 ├── services/
 │   ├── jellyfin.py    # Jellyfin API client + watch-status helpers
+│   ├── images.py      # Artwork lookup, scaling and cache (/img)
 │   ├── radarr.py      # Radarr v3 API client
 │   ├── sonarr.py      # Sonarr v3 API client
 │   └── lidarr.py      # Lidarr v1 API client
@@ -135,11 +152,14 @@ app/
 │   ├── movies.py      # Movie routes (browse, confirm, delete)
 │   ├── series.py      # Series/season/episode routes
 │   ├── music.py       # Artist/album/track routes
+│   ├── images.py      # /img artwork route
 │   └── logs.py        # Activity log routes
 └── templates/
     ├── base.html       # Shared layout with nav
     ├── movies.html     # Movies page
-    ├── series.html     # Series page
+    ├── series.html     # Series grid
+    ├── series_detail.html  # Series page (seasons, episodes)
+    ├── artist_detail.html  # Artist page (albums)
     ├── music.html      # Music page
     ├── logs.html       # Activity log page
     └── partials/       # HTMX-swapped fragments
@@ -147,7 +167,7 @@ app/
 
 ## Platform support
 
-The Docker image is built on `python:3.11-slim` which supports both **ARM64** (Raspberry Pi 4) and **AMD64**. Use `docker buildx build --platform linux/arm64,linux/amd64` for multi-arch images.
+Prebuilt images for **ARM64** (Raspberry Pi 4) and **AMD64** are published to `ghcr.io/xanderburchartz/selectarr` on every release. To build yourself: `docker buildx build --platform linux/arm64,linux/amd64 .`
 
 ## About the port
 
