@@ -24,7 +24,7 @@ All notable changes to Selectarr are documented here.
 
 ### Fixed
 
-- **Jellyfin authentication** — Jellyfin 10.11+/12 rejects the legacy
+- **Jellyfin authentication** — Newer Jellyfin versions (seen on 12.2) reject the legacy
   `X-Emby-Token` header (401, e.g. on library refresh after a delete).
   Selectarr now sends `Authorization: MediaBrowser … Token="…"`.
 
