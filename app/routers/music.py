@@ -20,6 +20,7 @@ from app.models import (
 from app.services.errors import ServiceError, classify_error, error_html
 from app.services.jellyfin import JellyfinService, make_watch_status_builder
 from app.services.lidarr import LidarrService
+from app.services.watch import refresh_media_servers
 from app.services.images import cover_versions
 
 router = APIRouter(prefix="/music", tags=["music"])
@@ -39,12 +40,8 @@ async def _refresh_after_music_delete(
         except Exception as exc:
             await log_action("music", title, "refresh", dry_run=False, success=False, details=f"Lidarr: {exc}")
 
-    jf = JellyfinService(config.jellyfin.url, config.jellyfin.api_key)
-    try:
-        await jf.refresh_library()
-        await log_action("music", "Jellyfin library", "refresh", dry_run=False, success=True, details="Jellyfin: library refresh")
-    except Exception as exc:
-        await log_action("music", "Jellyfin library", "refresh", dry_run=False, success=False, details=f"Jellyfin: {exc}")
+    await refresh_media_servers(config, "music")
+
 
 FILTER_OPTIONS = [
     ("all", "filter.all"),
@@ -58,7 +55,9 @@ FILTER_OPTIONS = [
 def _get_services(config=None):
     if config is None:
         config = get_config()
-    jf = JellyfinService(config.jellyfin.url, config.jellyfin.api_key)
+    jf = (
+        JellyfinService(config.jellyfin.url, config.jellyfin.api_key) if config.jellyfin else None
+    )
     lidarr = LidarrService(config.lidarr.url, config.lidarr.api_key) if config.lidarr else None
     return jf, lidarr
 
@@ -80,8 +79,10 @@ async def _build_artists_list(
 
     jellyfin_warning: Optional[str] = None
     try:
-        users = await jf.get_users()
-        watch_map = await jf.build_music_watch_map(users)
+        users = await jf.get_users() if jf else []
+        watch_map = await jf.build_music_watch_map(users) if jf else {}
+        if not jf:
+            jellyfin_warning = "Listening status for music is only available with Jellyfin."
     except httpx.HTTPError as exc:
         users = []
         watch_map = {}
@@ -105,7 +106,7 @@ async def _build_artists_list(
             continue
         if filter_type == "watched_any" and not any(watched):
             continue
-        if filter_type == "unwatched" and any(watched):
+        if filter_type == "unwatched" and (jellyfin_warning or any(watched)):
             continue
         if filter_type == "watched_by_user" and filter_user_id:
             if not per_user.get(filter_user_id, False):

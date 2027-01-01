@@ -17,9 +17,10 @@ from app.models import (
     SeriesItem,
 )
 from app.services.errors import ServiceError, classify_error, error_html
-from app.services.jellyfin import JellyfinService, make_watch_status_builder
+from app.services.jellyfin import make_watch_status_builder
 from app.services.sonarr import SonarrService
-from app.services.watch import WatchService
+from app.services.seerr import Requests, request_info, watched_by_requesters
+from app.services.watch import WatchService, refresh_media_servers
 from app.services.images import cover_versions
 
 router = APIRouter(prefix="/series", tags=["series"])
@@ -34,12 +35,8 @@ async def _refresh_after_series_delete(config, sonarr_id: int, title: str) -> No
     except Exception as exc:
         await log_action("series", title, "refresh", dry_run=False, success=False, details=f"Sonarr: {exc}")
 
-    jf = JellyfinService(config.jellyfin.url, config.jellyfin.api_key)
-    try:
-        await jf.refresh_library()
-        await log_action("series", "Jellyfin library", "refresh", dry_run=False, success=True, details="Jellyfin: library refresh")
-    except Exception as exc:
-        await log_action("series", "Jellyfin library", "refresh", dry_run=False, success=False, details=f"Jellyfin: {exc}")
+    await refresh_media_servers(config, "series")
+
 
 FILTER_OPTIONS = [
     ("all", "filter.all"),
@@ -48,6 +45,7 @@ FILTER_OPTIONS = [
     ("unwatched", "filter.unwatched"),
     ("watched_by_user", "filter.watched_by_user"),
 ]
+REQUESTER_FILTER = ("watched_by_requester", "filter.watched_by_requester")  # needs Seerr
 
 
 def _get_services(config=None):
@@ -116,10 +114,14 @@ async def _build_series_list(
     jf, sonarr = _get_services(config)
 
     jellyfin_warning: Optional[str] = None
+    requests, people, last_watched = Requests(), {}, {}
     try:
         users = await jf.get_users()
         watch_map = await jf.build_series_watch_map(users)
         partial_map = await jf.build_series_partial_map(users)
+        if filter_type == "watched_by_requester" and config.seerr:
+            requests, people = await jf.get_requests()
+            last_watched = await jf.get_last_watched("series")
     except httpx.HTTPError as exc:
         users = []
         watch_map = {}
@@ -130,7 +132,7 @@ async def _build_series_list(
     user_ids = [u.id for u in users]
 
     try:
-        raw_series = await sonarr.get_series() if sonarr else []
+        raw_series = await sonarr.get_series_cached() if sonarr else []
     except httpx.HTTPError as exc:
         raise ServiceError(classify_error("Sonarr", exc)) from exc
 
@@ -155,15 +157,23 @@ async def _build_series_list(
         if filter_type == "watched_by_user" and filter_user_id:
             if not per_user.get(filter_user_id, False):
                 continue
+        requesters = requests.series(tvdb_id, s.get("tmdbId"))
+        if filter_type == "watched_by_requester" and not watched_by_requesters(
+            requesters, people, per_user
+        ):
+            continue
 
         language = lang_profiles.get(s.get("languageProfileId"))
-        result.append(_build_series_item(s, per_user, partial_per_user, build_ws, language))
+        item = _build_series_item(s, per_user, partial_per_user, build_ws, language)
+        item.requested_by = request_info(requesters, people, last_watched.get(tvdb_id, {}))
+        result.append(item)
 
     result.sort(key=lambda s: s.title.lower())
+    filter_options = FILTER_OPTIONS + ([REQUESTER_FILTER] if config.seerr else [])
     available_languages = sorted({s.language for s in result if s.language})
     if languages:
         result = [s for s in result if s.language in languages]
-    return result, users, FILTER_OPTIONS, jellyfin_warning, available_languages
+    return result, users, filter_options, jellyfin_warning, available_languages
 
 
 def _apply_user_defaults(request: Request, filter: Optional[str], user_id: Optional[str]):
@@ -257,7 +267,7 @@ async def series_list(
         {
             "series_list": series,
             "users": users,
-            "jellyfin_warning": jellyfin_warning,
+            "list_warning": jellyfin_warning,
             "dry_run": config.dry_run,
             "sort_by": sort_by,
             "sort_dir": sort_dir,
@@ -276,7 +286,7 @@ async def _load_seasons(sonarr_id: int):
     jf, sonarr = _get_services(config)
 
     try:
-        all_series = await sonarr.get_series()
+        all_series = await sonarr.get_series_cached()
         series = next((s for s in all_series if s["id"] == sonarr_id), None)
         if not series:
             raise LookupError("Series not found.")
@@ -409,7 +419,7 @@ async def _load_episodes(sonarr_id: int, season_number: int, jf_series_id: Optio
     tvdb_id: Optional[str] = None
     try:
         if config.plex:
-            all_series = await sonarr.get_series()
+            all_series = await sonarr.get_series_cached()
             series = next((s for s in all_series if s["id"] == sonarr_id), {})
             tvdb_id = str(series.get("tvdbId", "")) or None
         if jf_series_id or tvdb_id:

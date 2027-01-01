@@ -1,16 +1,16 @@
 # Selectarr configuration example
 # Copy this file to config.yaml and fill in your values.
 
-# Jellyfin (required)
+# Jellyfin and/or Plex: at least one is required
 jellyfin:
   url: "http://jellyfin:8096"
   api_key: "your-jellyfin-api-key"
 
-# Plex (optional — extra watch-status source for movies and series)
+# Plex — easiest to set up through Settings → Sign in with Plex
 # plex:
 #   url: "http://plex:32400"
 #   api_key: "X-Plex-Token of the server owner"
-#   user_map:                 # identical names are linked automatically
+#   user_map:                 # optional; identical names are linked automatically
 #     PlexName: JellyfinName  # same person on both servers
 #     OtherPlexName: "-"      # ignore this Plex user
 
@@ -28,6 +28,11 @@ sonarr:
 lidarr:
   url: "http://lidarr:8686"
   api_key: "your-lidarr-api-key"
+
+# Seerr / Overseerr / Jellyseerr (optional — enables the "watched by whoever requested it" filter)
+# seerr:
+#   url: "http://seerr:5055"
+#   api_key: "your-seerr-api-key"   # Settings → General → API Key
 
 # Dry-run mode: when true, deletions are only simulated (default: true)
 dry_run: true

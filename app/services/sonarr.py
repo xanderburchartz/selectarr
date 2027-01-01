@@ -3,9 +3,12 @@ from __future__ import annotations
 
 import httpx
 
+from app.services.cache import cached
+from app.services.http import http_client
+
 
 def _client(url: str, api_key: str) -> httpx.AsyncClient:
-    return httpx.AsyncClient(
+    return http_client(
         base_url=url.rstrip("/"),
         headers={"X-Api-Key": api_key},
         timeout=30.0,
@@ -25,6 +28,10 @@ class SonarrService:
             resp = await client.get("/api/v3/series")
             resp.raise_for_status()
             return resp.json()
+
+    async def get_series_cached(self) -> list[dict]:
+        """Like get_series, at most a minute old. For browsing; never to decide what to delete."""
+        return await cached(f"sonarr:{self.url}:{self.api_key}", self.get_series, ttl=60)
 
     async def get_disk_space(self) -> list[dict]:
         """Return disk space info [{path, label, freeSpace, totalSpace}, ...]."""

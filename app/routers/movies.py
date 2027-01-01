@@ -11,9 +11,10 @@ from app.config import get_config
 from app.database import log_action
 from app.models import DeleteResult, DeleteResultItem, MovieItem
 from app.services.errors import ServiceError, classify_error, error_html
-from app.services.jellyfin import JellyfinService, make_watch_status_builder
+from app.services.jellyfin import make_watch_status_builder
 from app.services.radarr import RadarrService
-from app.services.watch import WatchService
+from app.services.seerr import Requests, request_info, watched_by_requesters
+from app.services.watch import WatchService, refresh_media_servers
 from app.services.images import cover_versions
 
 router = APIRouter(prefix="/movies", tags=["movies"])
@@ -32,12 +33,8 @@ async def _refresh_after_movies_delete(
         except Exception as exc:
             await log_action("movie", title, "refresh", dry_run=False, success=False, details=f"Radarr: {exc}")
 
-    jf = JellyfinService(config.jellyfin.url, config.jellyfin.api_key)
-    try:
-        await jf.refresh_library()
-        await log_action("movie", "Jellyfin library", "refresh", dry_run=False, success=True, details="Jellyfin: library refresh")
-    except Exception as exc:
-        await log_action("movie", "Jellyfin library", "refresh", dry_run=False, success=False, details=f"Jellyfin: {exc}")
+    await refresh_media_servers(config, "movie")
+
 
 FILTER_OPTIONS = [
     ("all", "filter.all"),
@@ -46,6 +43,7 @@ FILTER_OPTIONS = [
     ("unwatched", "filter.unwatched"),
     ("watched_by_user", "filter.watched_by_user"),
 ]
+REQUESTER_FILTER = ("watched_by_requester", "filter.watched_by_requester")  # needs Seerr
 
 
 def _get_services(config=None):
@@ -74,9 +72,13 @@ async def _build_movie_items(
     jf, radarr = _get_services(config)
 
     jellyfin_warning: Optional[str] = None
+    requests, people, last_watched = Requests(), {}, {}
     try:
         users = await jf.get_users()
         watch_map = await jf.build_movie_watch_map(users)
+        if filter_type == "watched_by_requester" and config.seerr:
+            requests, people = await jf.get_requests()
+            last_watched = await jf.get_last_watched("movie")
     except httpx.HTTPError as exc:
         users = []
         watch_map = {}
@@ -86,7 +88,7 @@ async def _build_movie_items(
     user_ids = [u.id for u in users]
 
     try:
-        raw_movies = await radarr.get_movies() if radarr else []
+        raw_movies = await radarr.get_movies_cached() if radarr else []
     except httpx.HTTPError as exc:
         raise ServiceError(classify_error("Radarr", exc)) from exc
 
@@ -108,6 +110,11 @@ async def _build_movie_items(
         if filter_type == "watched_by_user" and filter_user_id:
             if not per_user.get(filter_user_id, False):
                 continue
+        requesters = requests.movie(tmdb_id)
+        if filter_type == "watched_by_requester" and not watched_by_requesters(
+            requesters, people, per_user
+        ):
+            continue
 
         size = rm.get("sizeOnDisk", 0) or 0
         language = rm.get("originalLanguage", {}).get("name") or None
@@ -125,14 +132,16 @@ async def _build_movie_items(
                 image_versions=cover_versions(rm.get("images")),
                 genres=(rm.get("genres") or [])[:2],
                 runtime=rm.get("runtime") or None,
+                requested_by=request_info(requesters, people, last_watched.get(tmdb_id, {})),
             )
         )
 
     movies.sort(key=lambda m: m.title.lower())
+    filter_options = FILTER_OPTIONS + ([REQUESTER_FILTER] if config.seerr else [])
     available_languages = sorted({m.language for m in movies if m.language})
     if languages:
         movies = [m for m in movies if m.language in languages]
-    return movies, users, FILTER_OPTIONS, jellyfin_warning, available_languages
+    return movies, users, filter_options, jellyfin_warning, available_languages
 
 
 def _apply_user_defaults(request: Request, filter: Optional[str], user_id: Optional[str]):
@@ -226,7 +235,7 @@ async def movies_list(
         {
             "movies": movies,
             "users": users,
-            "jellyfin_warning": jellyfin_warning,
+            "list_warning": jellyfin_warning,
             "dry_run": config.dry_run,
             "sort_by": sort_by,
             "sort_dir": sort_dir,

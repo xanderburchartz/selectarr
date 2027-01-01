@@ -1,4 +1,14 @@
-{% from "partials/_poster.html" import wbadges, art, psize, toolbar %}
+{% from "partials/_poster.html" import wbadges, art, psize, toolbar, requested %}
+{# The full page has its own banner; this one is for filter changes. #}
+{% if list_warning %}
+<div class="banner banner-warning">
+  <span class="banner-icon" aria-hidden="true">!</span>
+  <div class="banner-body">
+    <strong>{{ t('banner.watch_unavailable') }}</strong>
+    <span>{{ list_warning }}</span>
+  </div>
+</div>
+{% endif %}
 {{ toolbar(series_list|length, 'series', '/series/list', 'series-container', '#filter-select,#user-select,#lang-select', view, sort_by, sort_dir) }}
 {% if view == 'list' %}
   {% include "partials/series_table.html" %}
@@ -12,6 +22,7 @@
     {% endcall %}
     <div class="ptitle" title="{{ s.title }}">{{ s.title }}</div>
     <div class="pmeta"><span class="mono">{{ s.year }}</span><span>· {{ s.episode_file_count }} eps</span></div>
+    {{ requested(s.requested_by, t) }}
   </a>
   {% endfor %}
 </div>

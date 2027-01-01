@@ -7,7 +7,7 @@ UI keeps working offline):
    Radarr/Sonarr/Lidarr config directories read-only under ``/arr/<service>``
    (see docker-compose.yml); the *arr apps keep their downloaded artwork there,
    including pre-scaled variants such as ``poster-250.jpg`` and ``fanart-360.jpg``.
-2. The same file over HTTP from the *arr app (``{url}/MediaCover/...``), for
+2. The same file from the *arr API (``{url}/api/v3/mediacover/...``), for
    setups that do not mount the config directories.
 3. Jellyfin's image API, which also scales server-side.  This is the only local
    source for episode stills (Sonarr only stores a remote thetvdb URL for those).
@@ -32,6 +32,7 @@ from urllib.parse import parse_qs, urlparse
 
 import httpx
 
+from app.services.http import http_client
 from app.config import get_config
 
 try:  # Pillow is optional: without it the source image is served unscaled.
@@ -134,20 +135,18 @@ async def _read_arr(kind: str, item_id: int, image_type: str, width: int) -> tup
         if p.is_file():
             return await asyncio.to_thread(p.read_bytes), name
 
-    # 2. HTTP from the *arr app.
+    # 2. The *arr API. (The plain /MediaCover/ URLs need a browser login there, an API
+    #    key is not enough.) It falls back to the full image if a variant is missing.
     svc_cfg = getattr(get_config(), service, None)
     if svc_cfg:
-        async with httpx.AsyncClient(
+        api = "v1" if service == "lidarr" else "v3"
+        subfolder = f"{kind}/" if service == "lidarr" else ""
+        async with http_client(
             base_url=svc_cfg.url.rstrip("/"), headers={"X-Api-Key": svc_cfg.api_key}, timeout=15.0
         ) as client:
-            for name in names:
-                try:
-                    resp = await client.get(f"/MediaCover/{folder}/{name}")
-                except httpx.HTTPError:
-                    break
-                ctype = resp.headers.get("content-type", "")
-                if resp.status_code == 200 and ctype.startswith("image/"):
-                    return resp.content, name
+            resp = await client.get(f"/api/{api}/mediacover/{subfolder}{item_id}/{names[0]}")
+        if resp.status_code == 200 and resp.headers.get("content-type", "").startswith("image/"):
+            return resp.content, names[0]
     raise ImageNotFound(f"{kind}/{item_id}/{image_type}")
 
 
@@ -155,6 +154,8 @@ async def _read_jellyfin(item_id: str, image_type: str, width: int) -> tuple[byt
     from app.services.jellyfin import _client
 
     cfg = get_config().jellyfin
+    if not cfg:
+        raise ImageNotFound("Jellyfin is not configured")
     async with _client(cfg.url, cfg.api_key) as client:
         resp = await client.get(
             f"/Items/{item_id}/Images/{image_type}", params={"fillWidth": width, "quality": 85}

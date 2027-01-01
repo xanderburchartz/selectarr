@@ -1,22 +1,24 @@
 """Selectarr — main FastAPI application entry point."""
 from __future__ import annotations
 
+import asyncio
 import traceback
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
-from fastapi.templating import Jinja2Templates
 from starlette.middleware.base import BaseHTTPMiddleware
 
 from app.config import get_config, is_config_complete
 from app.database import init_db
+from app.templates_env import templates
 from app.version import __version__
 from app.routers import home, images, logs, movies, music, series
 from app.routers import settings as settings_router
 from app.routers import auth as auth_router
 from app.services.auth import _COOKIE, get_session
+from app.services.http import close_pool
 
 # Paths exempt from config gate
 _SETTINGS_EXEMPT = ("/settings", "/docs", "/redoc", "/openapi", "/status", "/static")
@@ -69,13 +71,16 @@ class AuthMiddleware(BaseHTTPMiddleware):
 async def lifespan(app: FastAPI):
     """Initialize the database on startup."""
     await init_db()
+    warm_up = asyncio.create_task(home.warm_up())
     yield
+    warm_up.cancel()
+    await close_pool()
 
 
 app = FastAPI(
     title="Selectarr",
     description=(
-        "Manual media management tool integrating Jellyfin, Radarr, Sonarr, and Lidarr. "
+        "Manual media management tool integrating Jellyfin, Plex, Radarr, Sonarr, and Lidarr. "
         "Selectively delete media at any granularity with watched-status filtering."
     ),
     version="1.0.0",
@@ -91,8 +96,6 @@ app.add_middleware(LangMiddleware)
 app.add_middleware(AuthMiddleware)
 app.add_middleware(ConfigGateMiddleware)
 
-templates = Jinja2Templates(directory="app/templates")
-templates.env.globals["app_version"] = __version__
 
 app.include_router(auth_router.router)
 app.include_router(home.router)
@@ -126,6 +129,7 @@ async def status(request: Request, format: str = ""):
     from app.services.lidarr import LidarrService
     from app.services.jellyfin import JellyfinService
     from app.services.plex import PlexService
+    from app.services.seerr import SeerrService
 
     if not is_config_complete():
         data: dict = {"configured": False}
@@ -134,9 +138,11 @@ async def status(request: Request, format: str = ""):
                 request, "status.html",
                 {"version": __version__, "configured": False, "dry_run": False, "services": {
                     "jellyfin": {"status": "not configured"},
+                    "plex":     {"status": "not configured"},
                     "radarr":   {"status": "not configured"},
                     "sonarr":   {"status": "not configured"},
                     "lidarr":   {"status": "not configured"},
+                    "seerr":    {"status": "not configured"},
                 }},
             )
         return data
@@ -144,19 +150,33 @@ async def status(request: Request, format: str = ""):
     config = get_config()
     services: dict = {}
 
-    jf = JellyfinService(config.jellyfin.url, config.jellyfin.api_key)
-    try:
-        users = await jf.get_users()
-        services["jellyfin"] = {"status": "ok", "users": len(users)}
-    except Exception as exc:
-        services["jellyfin"] = {"status": "error", "message": str(exc)}
+    if config.jellyfin:
+        jf = JellyfinService(config.jellyfin.url, config.jellyfin.api_key)
+        try:
+            users = await jf.get_users()
+            services["jellyfin"] = {"status": "ok", "users": len(users)}
+        except Exception as exc:
+            services["jellyfin"] = {"status": "error", "message": str(exc)}
+    else:
+        services["jellyfin"] = {"status": "not configured"}
 
     if config.plex:
         try:
-            plex_users = await PlexService(config.plex.url, config.plex.api_key).get_users()
+            plex_users = await PlexService.from_config(config.plex).get_users()
             services["plex"] = {"status": "ok", "users": len(plex_users)}
         except Exception as exc:
             services["plex"] = {"status": "error", "message": str(exc)}
+    else:
+        services["plex"] = {"status": "not configured"}
+
+    if config.seerr:
+        try:
+            await SeerrService(config.seerr.url, config.seerr.api_key).count_requests()
+            services["seerr"] = {"status": "ok"}
+        except Exception as exc:
+            services["seerr"] = {"status": "error", "message": str(exc)}
+    else:
+        services["seerr"] = {"status": "not configured"}
 
     for name, svc_cfg, Svc in [
         ("radarr",  config.radarr,  RadarrService),
