@@ -85,6 +85,23 @@
       {% endif %}
     </div>
 
+    {% if services.plex %}
+    <div class="status-row">
+      <span class="status-row-label">
+        <span class="status-dot" style="background:#e5a00d"></span>
+        Plex
+      </span>
+      {% if services.plex.status == "ok" %}
+        <span>
+          <span class="status-badge badge-ok">ok</span>
+          <span class="status-meta">{{ services.plex.users }} user{% if services.plex.users != 1 %}s{% endif %}</span>
+        </span>
+      {% else %}
+        <span class="status-badge badge-error">error</span>
+      {% endif %}
+    </div>
+    {% endif %}
+
     <div class="status-row">
       <span class="status-row-label">
         <span class="status-dot dot-radarr"></span>

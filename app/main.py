@@ -125,6 +125,7 @@ async def status(request: Request, format: str = ""):
     from app.services.sonarr import SonarrService
     from app.services.lidarr import LidarrService
     from app.services.jellyfin import JellyfinService
+    from app.services.plex import PlexService
 
     if not is_config_complete():
         data: dict = {"configured": False}
@@ -149,6 +150,13 @@ async def status(request: Request, format: str = ""):
         services["jellyfin"] = {"status": "ok", "users": len(users)}
     except Exception as exc:
         services["jellyfin"] = {"status": "error", "message": str(exc)}
+
+    if config.plex:
+        try:
+            plex_users = await PlexService(config.plex.url, config.plex.api_key).get_users()
+            services["plex"] = {"status": "ok", "users": len(plex_users)}
+        except Exception as exc:
+            services["plex"] = {"status": "error", "message": str(exc)}
 
     for name, svc_cfg, Svc in [
         ("radarr",  config.radarr,  RadarrService),

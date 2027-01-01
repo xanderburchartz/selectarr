@@ -6,6 +6,14 @@ jellyfin:
   url: "http://jellyfin:8096"
   api_key: "your-jellyfin-api-key"
 
+# Plex (optional — extra watch-status source for movies and series)
+# plex:
+#   url: "http://plex:32400"
+#   api_key: "X-Plex-Token of the server owner"
+#   user_map:                 # identical names are linked automatically
+#     PlexName: JellyfinName  # same person on both servers
+#     OtherPlexName: "-"      # ignore this Plex user
+
 # Radarr (optional — omit section to disable Movies tab)
 radarr:
   url: "http://radarr:7878"

@@ -19,6 +19,7 @@ from app.models import (
 from app.services.errors import ServiceError, classify_error, error_html
 from app.services.jellyfin import JellyfinService, make_watch_status_builder
 from app.services.sonarr import SonarrService
+from app.services.watch import WatchService
 from app.services.images import cover_versions
 
 router = APIRouter(prefix="/series", tags=["series"])
@@ -52,7 +53,7 @@ FILTER_OPTIONS = [
 def _get_services(config=None):
     if config is None:
         config = get_config()
-    jf = JellyfinService(config.jellyfin.url, config.jellyfin.api_key)
+    jf = WatchService(config)
     sonarr = SonarrService(config.sonarr.url, config.sonarr.api_key) if config.sonarr else None
     return jf, sonarr
 
@@ -123,7 +124,7 @@ async def _build_series_list(
         users = []
         watch_map = {}
         partial_map = {}
-        jellyfin_warning = classify_error("Jellyfin", exc)
+        jellyfin_warning = classify_error(getattr(exc, "source", "Jellyfin"), exc)
 
     build_ws = make_watch_status_builder(users)
     user_ids = [u.id for u in users]
@@ -149,7 +150,7 @@ async def _build_series_list(
             continue
         if filter_type == "watched_any" and not any(watched):
             continue
-        if filter_type == "unwatched" and any(watched):
+        if filter_type == "unwatched" and (jellyfin_warning or any(watched)):
             continue
         if filter_type == "watched_by_user" and filter_user_id:
             if not per_user.get(filter_user_id, False):
@@ -295,14 +296,17 @@ async def _load_seasons(sonarr_id: int):
     try:
         users = await jf.get_users()
         if tvdb_id and users:
-            jf_series_id = await jf.get_jellyfin_series_id(users[0].id, tvdb_id)
-            if jf_series_id:
+            jf_series_id = await jf.get_jellyfin_series_id(tvdb_id)
+            ep_map = await jf.build_episode_watch_map(tvdb_id, jf_series_id)
+            for (sn, _en), per_episode in ep_map.items():
                 for user in users:
-                    sw = await jf.get_season_watch_stats(user.id, jf_series_id)
-                    for sn, stats_data in sw.items():
-                        season_ep_stats.setdefault(sn, {})[user.id] = stats_data
+                    user_stats = season_ep_stats.setdefault(sn, {}).setdefault(
+                        user.id, {"played": 0, "total": 0}
+                    )
+                    user_stats["total"] += 1
+                    user_stats["played"] += per_episode.get(user.id, False)
     except Exception:
-        pass
+        users = []  # show "no data" rather than a misleading "unwatched"
 
     build_ws = make_watch_status_builder(users)
     user_ids = [u.id for u in users]
@@ -402,17 +406,20 @@ async def _load_episodes(sonarr_id: int, season_number: int, jf_series_id: Optio
     users: list = []
     ep_watch: dict[tuple[int, int], dict[str, bool]] = {}
     ep_images: dict[tuple[int, int], tuple[str, str]] = {}
-    if jf_series_id:
-        try:
+    tvdb_id: Optional[str] = None
+    try:
+        if config.plex:
+            all_series = await sonarr.get_series()
+            series = next((s for s in all_series if s["id"] == sonarr_id), {})
+            tvdb_id = str(series.get("tvdbId", "")) or None
+        if jf_series_id or tvdb_id:
             users = await jf.get_users()
-            for user in users:
-                ewd = await jf.get_episode_watch_data(user.id, jf_series_id)
-                for key, played in ewd.items():
-                    ep_watch.setdefault(key, {})[user.id] = played
-            if users:
-                ep_images = await jf.get_episode_images(users[0].id, jf_series_id)
-        except Exception:
-            pass
+            ep_watch = await jf.build_episode_watch_map(tvdb_id, jf_series_id)
+        if jf_series_id:
+            ep_images = await jf.get_episode_images(jf_series_id)
+    except Exception:
+        if not ep_watch:
+            users = []
 
     build_ws = make_watch_status_builder(users)
     user_ids = [u.id for u in users]

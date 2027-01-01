@@ -13,6 +13,7 @@ from app.models import DeleteResult, DeleteResultItem, MovieItem
 from app.services.errors import ServiceError, classify_error, error_html
 from app.services.jellyfin import JellyfinService, make_watch_status_builder
 from app.services.radarr import RadarrService
+from app.services.watch import WatchService
 from app.services.images import cover_versions
 
 router = APIRouter(prefix="/movies", tags=["movies"])
@@ -50,7 +51,7 @@ FILTER_OPTIONS = [
 def _get_services(config=None):
     if config is None:
         config = get_config()
-    jf = JellyfinService(config.jellyfin.url, config.jellyfin.api_key)
+    jf = WatchService(config)
     radarr = RadarrService(config.radarr.url, config.radarr.api_key) if config.radarr else None
     return jf, radarr
 
@@ -79,7 +80,7 @@ async def _build_movie_items(
     except httpx.HTTPError as exc:
         users = []
         watch_map = {}
-        jellyfin_warning = classify_error("Jellyfin", exc)
+        jellyfin_warning = classify_error(getattr(exc, "source", "Jellyfin"), exc)
 
     build_ws = make_watch_status_builder(users)
     user_ids = [u.id for u in users]
@@ -102,7 +103,7 @@ async def _build_movie_items(
             continue
         if filter_type == "watched_any" and not any(watched):
             continue
-        if filter_type == "unwatched" and any(watched):
+        if filter_type == "unwatched" and (jellyfin_warning or any(watched)):
             continue
         if filter_type == "watched_by_user" and filter_user_id:
             if not per_user.get(filter_user_id, False):

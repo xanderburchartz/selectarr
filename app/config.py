@@ -23,10 +23,18 @@ class ServiceConfig(BaseModel):
     api_key: str
 
 
+class PlexConfig(ServiceConfig):
+    """Plex connection; api_key holds the server owner's X-Plex-Token."""
+
+    # Plex name -> Jellyfin name (same person), or "-" to ignore the Plex user
+    user_map: dict[str, str] = {}
+
+
 class AppConfig(BaseModel):
     """Root application configuration."""
 
     jellyfin: ServiceConfig
+    plex: Optional[PlexConfig] = None
     radarr: Optional[ServiceConfig] = None
     sonarr: Optional[ServiceConfig] = None
     lidarr: Optional[ServiceConfig] = None

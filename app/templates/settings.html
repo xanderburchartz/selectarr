@@ -88,6 +88,48 @@
       </div>
     </section>
 
+    {# ── Plex ────────────────────────────────────────────────────────── #}
+    <section class="card">
+      <header class="card-header">
+        <div class="service-head">
+          <span class="service-dot" style="background:#e5a00d"></span>
+          <h2>Plex</h2>
+          <span class="kind-tag">optional</span>
+        </div>
+        <p>Extra watch-status source (movies and series)</p>
+      </header>
+      <div class="card-body card-body-stack">
+        <label class="field">
+          <span class="field-label">URL</span>
+          <input class="input mono" type="text" name="plex_url" id="plex_url"
+                 value="{{ plex_url }}" placeholder="http://plex:32400" />
+        </label>
+        <label class="field">
+          <span class="field-label">X-Plex-Token (server owner)</span>
+          <input class="input mono" type="password" name="plex_api_key" id="plex_api_key"
+                 value="{{ plex_api_key }}" placeholder="Paste token" autocomplete="off" />
+        </label>
+        <label class="field">
+          <span class="field-label">Link users</span>
+          <textarea class="input mono" name="plex_user_map" rows="4"
+                    style="height:auto;resize:vertical;"
+                    placeholder="PlexName = JellyfinName">{{ plex_user_map }}</textarea>
+        </label>
+        <div class="field-hint">One per line. Identical names are linked automatically. Use "PlexName = -" to ignore a Plex user.</div>
+        <div class="row gap-sm align-center">
+          <button type="button" class="btn btn-secondary btn-sm"
+            hx-post="/settings/test/plex"
+            hx-include="#plex_url, #plex_api_key"
+            hx-target="#plex-status"
+            hx-indicator="#plex-spinner">
+            Test connection
+          </button>
+          <span id="plex-spinner" class="htmx-indicator muted small">Testing…</span>
+          <span id="plex-status"></span>
+        </div>
+      </div>
+    </section>
+
     {# ── Radarr ──────────────────────────────────────────────────────── #}
     <section class="card">
       <header class="card-header">
