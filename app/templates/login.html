@@ -23,6 +23,26 @@
     </div>
     {% endif %}
 
+    {% if plex %}
+    <button type="button" class="btn login-submit" id="plex-login"
+            style="background:#e5a00d;color:#1f1f1f;width:100%;">{{ t('login.plex') }}</button>
+    <p class="muted small" id="plex-login-status" role="status" style="margin:8px 0 0;"></p>
+    <script src="/static/js/plex-auth.js?v={{ app_version }}"></script>
+    <script>
+      document.getElementById("plex-login").addEventListener("click", async () => {
+        const status = document.getElementById("plex-login-status");
+        status.textContent = "…";
+        try {
+          if (await plexSignIn("/login/plex")) location.href = "/";
+        } catch (err) {
+          status.textContent = err.message;
+        }
+      });
+    </script>
+    {% endif %}
+
+    {% if jellyfin %}
+    {% if plex %}<p class="muted small" style="margin:14px 0;text-align:center;">Jellyfin</p>{% endif %}
     <form method="post" action="/login" class="login-form">
       <div class="field">
         <label class="field-label" for="username">{{ t('login.username') }}</label>
@@ -36,6 +56,7 @@
       </div>
       <button type="submit" class="btn btn-primary login-submit">{{ t('login.submit') }}</button>
     </form>
+    {% endif %}
   </div>
 </div>
 </body>

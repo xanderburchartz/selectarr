@@ -1,5 +1,6 @@
 # Config and secrets
 config/config.yaml
+config/cache/
 .env
 
 # Database

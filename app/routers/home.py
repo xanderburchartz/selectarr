@@ -9,8 +9,9 @@ from typing import Optional
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse
 
-from app.config import get_config
+from app.config import get_config, is_config_complete
 from app.database import get_log_entries
+from app.services import cache
 
 router = APIRouter(tags=["home"])
 from app.templates_env import templates
@@ -46,7 +47,7 @@ async def _fetch_movies(config) -> Optional[dict]:
         return None
     try:
         from app.services.radarr import RadarrService
-        movies = await RadarrService(config.radarr.url, config.radarr.api_key).get_movies()
+        movies = await RadarrService(config.radarr.url, config.radarr.api_key).get_movies_cached()
         downloaded = [m for m in movies if m.get("hasFile")]
         total = sum(m.get("sizeOnDisk", 0) or 0 for m in downloaded)
         dated = sorted(
@@ -68,7 +69,7 @@ async def _fetch_series(config) -> Optional[dict]:
         return None
     try:
         from app.services.sonarr import SonarrService
-        series = await SonarrService(config.sonarr.url, config.sonarr.api_key).get_series()
+        series = await SonarrService(config.sonarr.url, config.sonarr.api_key).get_series_cached()
         total = sum(s.get("statistics", {}).get("sizeOnDisk", 0) or 0 for s in series)
         season_count = sum(
             len([sn for sn in s.get("seasons", [])
@@ -221,6 +222,7 @@ def invalidate_stats_cache() -> None:
     Called after a successful deletion so the library size and free disk space
     on the Overview reflect the change immediately, instead of after the TTL.
     """
+    cache.clear("radarr:", "sonarr:")
     global _stats_cache
     _stats_cache = []
 
@@ -306,9 +308,18 @@ async def _shelf_items(config) -> tuple[list[dict], list]:
             items.append({
                 "kind": kind, "title": title, "size": size, "sub": sub, "href": href,
                 "ws": r.watch_status,
-                "img": img_url(kind, id_, "poster", 240, ver) if ver else None,
+                "img": img_url(kind, id_, "poster", 360, ver) if ver else None,
             })
     return items, users
+
+
+async def warm_up() -> None:
+    """Load the library and watch status ahead of the first page view."""
+    try:
+        if is_config_complete():
+            await _shelf_items(get_config())
+    except Exception:
+        pass  # the pages themselves report connection problems
 
 
 @router.get("/shelves", response_class=HTMLResponse)

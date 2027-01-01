@@ -70,7 +70,7 @@ INFO:     Uvicorn running on http://0.0.0.0:8889 (Press CTRL+C to quit)
 
 Open **http://localhost:8889** in your browser. Selectarr will redirect you to the **Settings** page automatically on first run.
 
-**Auto-discovery** — if you mount your Radarr, Sonarr, and Lidarr config directories into the container (see below), Selectarr reads their `config.xml` files on first open and pre-fills the URL and API key fields for you. Each service card shows an **Auto-discovered** badge when this succeeds. Jellyfin cannot be auto-discovered and always requires manual entry.
+**Auto-discovery** — if you mount your Radarr, Sonarr, and Lidarr config directories into the container (see below), Selectarr reads their `config.xml` files on first open and pre-fills the URL and API key fields for you. Each service card shows an **Auto-discovered** badge when this succeeds. Jellyfin cannot be auto-discovered and requires manual entry; for Plex you sign in and pick your server from a list.
 
 To enable auto-discovery, add these volume mounts to `docker-compose.yml` before starting the container, replacing the paths with the actual locations on your host:
 
@@ -86,10 +86,12 @@ Without the mounts, fill in the URL and API key for each service manually:
 
 | Service | Default URL | Where to find the API key |
 |---------|-------------|--------------------------|
-| **Jellyfin** (required) | `http://your-server:8096` | Dashboard → API Keys → click **+** |
+| **Plex** (Jellyfin or Plex required) | Chosen from a list after sign-in | Click **Sign in with Plex** (server owner) |
+| **Jellyfin** (Jellyfin or Plex required) | `http://your-server:8096` | Dashboard → API Keys → click **+** |
 | **Radarr** (optional) | `http://your-server:7878` | Settings → General → Security → API Key |
 | **Sonarr** (optional) | `http://your-server:8989` | Settings → General → Security → API Key |
 | **Lidarr** (optional) | `http://your-server:8686` | Settings → General → Security → API Key |
+| **Seerr** (optional) | `http://your-server:5055` | Settings → General → API Key |
 
 After entering the URL and API key for a service, click **Test connection**. Selectarr will reach out to the service immediately and show a green "Connected" badge if it can reach it. Fix any red badges before continuing.
 
@@ -101,7 +103,7 @@ Once everything is green, click **Save settings**. Selectarr writes `config/conf
 
 ### Step 5 — Log in
 
-Sign in with your **Jellyfin** username and password. Selectarr uses Jellyfin for authentication — there are no separate Selectarr accounts.
+Sign in with your **Jellyfin** username and password, or with the **Plex** account that linked the server (other Plex users cannot sign in). There are no separate Selectarr accounts.
 
 ---
 
@@ -195,8 +197,15 @@ When you save through the Settings page, Selectarr writes a `config/config.yaml`
 
 ```yaml
 jellyfin:
-  url: "http://192.168.1.10:8096"   # Base URL of your Jellyfin server
-  api_key: "abc123..."              # Jellyfin API key
+  url: "http://192.168.1.10:8096"   # Only present if you filled in Jellyfin
+  api_key: "abc123..."
+
+plex:
+  url: "http://192.168.1.10:32400"  # Only present if you signed in with Plex
+  api_key: "abc123..."              # Plex token: keep it secret
+  client_id: "selectarr-..."        # identifies this install to Plex
+  account_id: "123456"              # the Plex account that can sign in
+  user_map: {}                      # linked or ignored Plex users
 
 radarr:
   url: "http://192.168.1.10:7878"   # Only present if you filled in Radarr
@@ -208,6 +217,10 @@ sonarr:
 
 lidarr:
   url: "http://192.168.1.10:8686"   # Only present if you filled in Lidarr
+  api_key: "abc123..."
+
+seerr:
+  url: "http://192.168.1.10:5055"   # Only present if you filled in Seerr
   api_key: "abc123..."
 
 dry_run: true                        # true = simulate deletions (no files touched)
@@ -255,7 +268,7 @@ The left sidebar (a bottom bar on phones) has these items:
 - **Music** — artist grid; open an artist for album covers, and delete the artist, selected albums or (via *Tracks*) single tracks
 - **Logs** and **Settings**
 
-Every poster shows the size on disk and one badge per Jellyfin user: filled green is watched, a green ring is partly watched, grey is unwatched.
+Every poster shows the size on disk and one badge per Jellyfin or Plex user: filled green is watched, a green ring is partly watched, grey is unwatched.
 
 ![Series page — fanart header, season tabs and episode stills with per-user watch badges](docs/screenshots/series-detail.jpg)
 

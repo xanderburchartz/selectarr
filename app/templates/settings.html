@@ -53,7 +53,7 @@
         <div class="service-head">
           <span class="service-dot jellyfin"></span>
           <h2>Jellyfin</h2>
-          <span class="kind-tag kind-required">required</span>
+          <span class="kind-tag">Jellyfin or Plex required</span>
         </div>
         <p>Watch-status source</p>
       </header>
@@ -68,7 +68,7 @@
         </label>
         <label class="field">
           <span class="field-label">
-            API Key <span class="field-required">required</span>
+            API Key
           </span>
           <input class="input mono" type="password" name="jellyfin_api_key" id="jellyfin_api_key"
                  value="{{ jellyfin_api_key }}" placeholder="Paste API key" autocomplete="off" />
@@ -84,6 +84,61 @@
           </button>
           <span id="jellyfin-spinner" class="htmx-indicator muted small">Testing…</span>
           <span id="jellyfin-status"></span>
+        </div>
+      </div>
+    </section>
+
+    <style>#plex-find[hidden], #plex-server-field[hidden] { display: none; }</style>
+    {# ── Plex ────────────────────────────────────────────────────────── #}
+    <section class="card">
+      <header class="card-header">
+        <div class="service-head">
+          <span class="service-dot" style="background:#e5a00d"></span>
+          <h2>Plex</h2>
+          <span class="kind-tag">Jellyfin or Plex required</span>
+        </div>
+        <p>Watch-status source (movies and series)</p>
+      </header>
+      <div class="card-body card-body-stack">
+        <input type="hidden" name="plex_auth_id" id="plex_auth_id" value="{{ plex_auth_id }}" />
+        <div class="row gap-sm align-center">
+          <button type="button" class="btn btn-sm" id="plex-signin"
+                  style="background:#e5a00d;color:#1f1f1f;">{{ t('login.plex') }}</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="plex-find"
+                  {% if not plex_connected %}hidden{% endif %}>Find servers</button>
+        </div>
+        <div class="field-hint" id="plex-message" role="status">
+          {%- if plex_connected %}Signed in.{% else %}Sign in with the account that owns the server.{% endif -%}
+        </div>
+        <label class="field" id="plex-server-field" hidden>
+          <span class="field-label">Server</span>
+          <span class="select-wrap">
+            <select id="plex-server"></select>
+            <span class="select-caret">▾</span>
+          </span>
+        </label>
+        <label class="field">
+          <span class="field-label">URL</span>
+          <input class="input mono" type="text" name="plex_url" id="plex_url"
+                 value="{{ plex_url }}" placeholder="http://plex:32400" />
+        </label>
+        <label class="field">
+          <span class="field-label">Link users</span>
+          <textarea class="input mono" name="plex_user_map" rows="4"
+                    style="height:auto;resize:vertical;"
+                    placeholder="PlexName = JellyfinName">{{ plex_user_map }}</textarea>
+        </label>
+        <div class="field-hint">Optional, one per line. "PlexName = -" ignores a Plex user. With Jellyfin as well, "PlexName = JellyfinName" links the same person; identical names are linked automatically.</div>
+        <div class="row gap-sm align-center">
+          <button type="button" class="btn btn-secondary btn-sm"
+            hx-post="/settings/test/plex"
+            hx-include="#plex_url, #plex_auth_id"
+            hx-target="#plex-status"
+            hx-indicator="#plex-spinner">
+            Test connection
+          </button>
+          <span id="plex-spinner" class="htmx-indicator muted small">Testing…</span>
+          <span id="plex-status"></span>
         </div>
       </div>
     </section>
@@ -214,6 +269,42 @@
       </div>
     </section>
 
+    {# ── Seerr ──────────────────────────────────────────────────────── #}
+    <section class="card">
+      <header class="card-header">
+        <div class="service-head">
+          <span class="service-dot" style="background:#8b5cf6"></span>
+          <h2>Seerr</h2>
+          <span class="kind-tag">optional</span>
+        </div>
+        <p>Who requested what (movies and series)</p>
+      </header>
+      <div class="card-body card-body-stack">
+        <label class="field">
+          <span class="field-label">URL</span>
+          <input class="input mono" type="text" name="seerr_url" id="seerr_url"
+                 value="{{ seerr_url }}" placeholder="http://seerr:5055" />
+        </label>
+        <label class="field">
+          <span class="field-label">API Key</span>
+          <input class="input mono" type="password" name="seerr_api_key" id="seerr_api_key"
+                 value="{{ seerr_api_key }}" placeholder="Paste API key" autocomplete="off" />
+        </label>
+        <div class="row gap-sm align-center">
+          <button type="button" class="btn btn-secondary btn-sm"
+            hx-post="/settings/test/seerr"
+            hx-include="#seerr_url, #seerr_api_key"
+            hx-target="#seerr-status"
+            hx-indicator="#seerr-spinner">
+            <span class="btn-icon"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M5.5 1.5v3M10.5 1.5v3M4 4.5h8v3a4 4 0 0 1-8 0v-3zM8 11.5v3"/></svg></span>
+            Test connection
+          </button>
+          <span id="seerr-spinner" class="htmx-indicator muted small">Testing…</span>
+          <span id="seerr-status"></span>
+        </div>
+      </div>
+    </section>
+
   </div>
 
   {# ── Behaviour ────────────────────────────────────────────────────── #}
@@ -247,4 +338,58 @@
   </div>
 
 </form>
+
+<script src="/static/js/plex-auth.js?v={{ app_version }}"></script>
+<script>
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const message = $("plex-message"), select = $("plex-server"), url = $("plex_url");
+
+  async function findServers() {
+    message.textContent = "Looking for your Plex servers…";
+    const body = new URLSearchParams({ plex_auth_id: $("plex_auth_id").value });
+    const resp = await fetch("/settings/plex/servers", { method: "POST", body });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) throw new Error(data.error || "Could not find servers.");
+    if (!data.servers.length) {
+      $("plex-server-field").hidden = true;
+      message.textContent = "This Plex account does not own a server. Sign in with the owner's account.";
+      return;
+    }
+    select.replaceChildren(new Option("Choose a server…", ""));
+    for (const server of data.servers) {
+      const group = document.createElement("optgroup");
+      group.label = server.name;
+      for (const c of server.connections) {
+        const text = (c.local ? "LAN" : "External") + " · " + c.url + (c.reachable ? "" : " (not reachable)");
+        group.append(new Option(text, c.url));
+      }
+      select.append(group);
+    }
+    const all = data.servers.flatMap((s) => s.connections);
+    const best = all.find((c) => c.reachable);
+    if (!url.value && best) url.value = best.url;
+    select.value = all.some((c) => c.url === url.value) ? url.value : "";
+    $("plex-server-field").hidden = false;
+    message.textContent = best
+      ? "Signed in. Choose a server below."
+      : "Signed in, but Selectarr cannot reach any of these addresses.";
+  }
+
+  const run = (fn) => async () => {
+    try { await fn(); } catch (err) { message.textContent = err.message; }
+  };
+
+  select.addEventListener("change", () => { if (select.value) url.value = select.value; });
+  $("plex-find").addEventListener("click", run(findServers));
+  $("plex-signin").addEventListener("click", run(async () => {
+    message.textContent = "Waiting for Plex…";
+    const result = await plexSignIn("/settings/plex");
+    if (!result) return;
+    $("plex_auth_id").value = result.id;
+    $("plex-find").hidden = false;
+    await findServers();
+  }));
+})();
+</script>
 {% endblock %}

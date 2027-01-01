@@ -87,6 +87,23 @@
 
     <div class="status-row">
       <span class="status-row-label">
+        <span class="status-dot" style="background:#e5a00d"></span>
+        Plex
+      </span>
+      {% if services.plex.status == "ok" %}
+        <span>
+          <span class="status-badge badge-ok">ok</span>
+          <span class="status-meta">{{ services.plex.users }} user{% if services.plex.users != 1 %}s{% endif %}</span>
+        </span>
+      {% elif services.plex.status == "not configured" %}
+        <span class="status-badge badge-muted">not configured</span>
+      {% else %}
+        <span class="status-badge badge-error">error</span>
+      {% endif %}
+    </div>
+
+    <div class="status-row">
+      <span class="status-row-label">
         <span class="status-dot dot-radarr"></span>
         Radarr
       </span>
@@ -121,6 +138,21 @@
         Lidarr
       </span>
       {% set svc = services.lidarr %}
+      {% if svc.status == "ok" %}
+        <span class="status-badge badge-ok">ok</span>
+      {% elif svc.status == "not configured" %}
+        <span class="status-badge badge-muted">not configured</span>
+      {% else %}
+        <span class="status-badge badge-error">error</span>
+      {% endif %}
+    </div>
+
+    <div class="status-row">
+      <span class="status-row-label">
+        <span class="status-dot" style="background:#8b5cf6"></span>
+        Seerr
+      </span>
+      {% set svc = services.seerr %}
       {% if svc.status == "ok" %}
         <span class="status-badge badge-ok">ok</span>
       {% elif svc.status == "not configured" %}

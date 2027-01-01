@@ -1,6 +1,7 @@
 """Shared Pydantic models for API requests and responses."""
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Optional
 from pydantic import BaseModel
 
@@ -22,6 +23,13 @@ class WatchStatus(BaseModel):
     partial_per_user: dict[str, bool] = {}  # user_id -> partially watched (not fully)
 
 
+class RequestInfo(BaseModel):
+    """Who requested a title in Seerr, and when that person last watched it."""
+
+    name: str
+    watched_at: Optional[datetime] = None
+
+
 class MovieItem(BaseModel):
     """A movie tracked in Radarr, enriched with Jellyfin watch data."""
 
@@ -37,6 +45,7 @@ class MovieItem(BaseModel):
     image_versions: dict[str, str] = {}  # coverType -> version token (poster, fanart, clearlogo)
     genres: list[str] = []
     runtime: Optional[int] = None
+    requested_by: list[RequestInfo] = []  # only filled by the requester filter
 
 
 class EpisodeItem(BaseModel):
@@ -82,6 +91,7 @@ class SeriesItem(BaseModel):
     image_versions: dict[str, str] = {}
     network: Optional[str] = None
     episode_file_count: int = 0
+    requested_by: list[RequestInfo] = []  # only filled by the requester filter
 
 
 class TrackItem(BaseModel):

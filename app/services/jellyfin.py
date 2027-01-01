@@ -2,10 +2,12 @@
 from __future__ import annotations
 
 import time
+from datetime import datetime
 from typing import Optional
 
 import httpx
 
+from app.services.http import http_client
 from app.models import UserInfo
 from app.version import __version__
 
@@ -24,6 +26,14 @@ def _cached(key: str, value: object | None = None, ttl: int = _CACHE_TTL):
     return None
 
 
+def _last_played(item: dict) -> Optional[datetime]:
+    value = item.get("UserData", {}).get("LastPlayedDate")
+    try:
+        return datetime.fromisoformat(value.replace("Z", "+00:00")).astimezone()
+    except (AttributeError, ValueError):
+        return None
+
+
 def _auth_header(token: str | None = None) -> str:
     """Build the Jellyfin ``Authorization: MediaBrowser ...`` header value.
 
@@ -40,7 +50,7 @@ def _auth_header(token: str | None = None) -> str:
 
 
 def _client(url: str, api_key: str) -> httpx.AsyncClient:
-    return httpx.AsyncClient(
+    return http_client(
         base_url=url.rstrip("/"),
         headers={"Authorization": _auth_header(api_key)},
         timeout=30.0,
@@ -115,12 +125,31 @@ class JellyfinService:
 
         items = await self._get_items(user_id, "Movie")
         result = {}
+        dates = {}
         for item in items:
             tmdb_id = item.get("ProviderIds", {}).get("Tmdb")
             if tmdb_id:
                 result[tmdb_id] = item.get("UserData", {}).get("Played", False)
+                if result[tmdb_id] and _last_played(item):
+                    dates[tmdb_id] = _last_played(item)
 
         _cached(cache_key, result)
+        _cached(f"jf_movie_dates_{user_id}", dates)
+        return result
+
+    async def get_last_watched(self, user_id: str, media_type: str) -> dict[str, datetime]:
+        """Return {tmdb_id: last_watched} for "movie", {tvdb_id: last_watched} for "series"."""
+        if media_type == "movie":
+            await self.get_watched_movies(user_id)
+            return _cached(f"jf_movie_dates_{user_id}") or {}
+        # Jellyfin keeps no reliable date on the series itself: use its last episode.
+        stats = await self._get_episode_stats_by_series(user_id)
+        result = {}
+        for item in await self._get_all_series(user_id):
+            tvdb_id = item.get("ProviderIds", {}).get("Tvdb")
+            last = stats.get(item.get("Id"), {}).get("last")
+            if tvdb_id and last:
+                result[tvdb_id] = last
         return result
 
     async def get_watched_series(self, user_id: str) -> dict[str, bool]:
@@ -160,6 +189,9 @@ class JellyfinService:
             result[sid]["total"] += 1
             if item.get("UserData", {}).get("Played", False):
                 result[sid]["played"] += 1
+                played_at = _last_played(item)
+                if played_at:
+                    result[sid]["last"] = max(result[sid].get("last", played_at), played_at)
         _cached(cache_key, result)
         return result
 
@@ -331,7 +363,7 @@ class JellyfinService:
         """Validate credentials against Jellyfin. Returns session dict or None."""
         auth_header = _auth_header()
         try:
-            async with httpx.AsyncClient(base_url=self.url, timeout=10.0) as client:
+            async with http_client(base_url=self.url, timeout=10.0) as client:
                 resp = await client.post(
                     "/Users/AuthenticateByName",
                     json={"Username": username, "Pw": password},

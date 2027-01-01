@@ -1,4 +1,14 @@
-{% from "partials/_poster.html" import wbadges, art, psize, trash, toolbar %}
+{% from "partials/_poster.html" import wbadges, art, psize, trash, toolbar, requested %}
+{# The full page has its own banner; this one is for filter changes. #}
+{% if list_warning %}
+<div class="banner banner-warning">
+  <span class="banner-icon" aria-hidden="true">!</span>
+  <div class="banner-body">
+    <strong>{{ t('banner.watch_unavailable') }}</strong>
+    <span>{{ list_warning }}</span>
+  </div>
+</div>
+{% endif %}
 {{ toolbar(movies|length, 'movies', '/movies/list', 'movies-container', '#filter-select,#user-select,#lang-select', view, sort_by, sort_dir) }}
 {% if view == 'list' %}
   {% include "partials/movies_table.html" %}
@@ -16,6 +26,7 @@
       {% endcall %}
       <div class="ptitle" title="{{ movie.title }}">{{ movie.title }}</div>
       <div class="pmeta"><span class="mono">{{ movie.year }}</span>{% if movie.genres %}<span>· {{ movie.genres[0] }}</span>{% endif %}</div>
+      {{ requested(movie.requested_by, t) }}
     </label>
     {% endfor %}
   </div>

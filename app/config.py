@@ -23,13 +23,28 @@ class ServiceConfig(BaseModel):
     api_key: str
 
 
+class PlexConfig(ServiceConfig):
+    """Plex connection; api_key holds the server owner's X-Plex-Token."""
+
+    # Identifies this Selectarr install to plex.tv
+    client_id: str = "selectarr-server"
+    # Plex account that linked the server; the only Plex account that can sign in
+    account_id: str = ""
+
+    # Plex name -> Jellyfin name (same person), or "-" to ignore the Plex user
+    user_map: dict[str, str] = {}
+
+
 class AppConfig(BaseModel):
     """Root application configuration."""
 
-    jellyfin: ServiceConfig
+    # At least one of jellyfin / plex is needed
+    jellyfin: Optional[ServiceConfig] = None
+    plex: Optional[PlexConfig] = None
     radarr: Optional[ServiceConfig] = None
     sonarr: Optional[ServiceConfig] = None
     lidarr: Optional[ServiceConfig] = None
+    seerr: Optional[ServiceConfig] = None
     dry_run: bool = True
     add_import_exclusion: bool = True
     # Explicitly set to True only when the user saves via the settings UI or
@@ -72,7 +87,7 @@ def load_config() -> AppConfig:
             f"No config file found. Searched: {[str(p) for p in _CONFIG_PATHS]}"
         )
 
-    with open(path) as f:
+    with open(path, encoding="utf-8") as f:
         data = yaml.safe_load(f) or {}
     _cached_config = AppConfig(**data)
     return _cached_config
@@ -95,7 +110,7 @@ def load_raw_config() -> dict:
     path = _active_config_path()
     if path is None:
         return {}
-    with open(path) as f:
+    with open(path, encoding="utf-8") as f:
         return yaml.safe_load(f) or {}
 
 
@@ -109,7 +124,7 @@ def save_config(data: dict) -> None:
     data = {**data, "configured": True}
     path = _write_config_path()
     path.parent.mkdir(parents=True, exist_ok=True)
-    with open(path, "w") as f:
+    with open(path, "w", encoding="utf-8") as f:
         yaml.dump(data, f, default_flow_style=False, allow_unicode=True, sort_keys=False)
     _cached_config = None
 
@@ -124,8 +139,10 @@ def is_config_complete() -> bool:
         cfg = load_config()
         return (
             cfg.configured
-            and bool(cfg.jellyfin.url.strip())
-            and bool(cfg.jellyfin.api_key.strip())
+            and any(
+                svc and svc.url.strip() and svc.api_key.strip()
+                for svc in (cfg.jellyfin, cfg.plex)
+            )
         )
     except Exception:
         return False

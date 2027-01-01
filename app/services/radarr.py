@@ -5,9 +5,12 @@ from typing import Optional
 
 import httpx
 
+from app.services.cache import cached
+from app.services.http import http_client
+
 
 def _client(url: str, api_key: str) -> httpx.AsyncClient:
-    return httpx.AsyncClient(
+    return http_client(
         base_url=url.rstrip("/"),
         headers={"X-Api-Key": api_key},
         timeout=30.0,
@@ -27,6 +30,10 @@ class RadarrService:
             resp = await client.get("/api/v3/movie")
             resp.raise_for_status()
             return resp.json()
+
+    async def get_movies_cached(self) -> list[dict]:
+        """Like get_movies, at most a minute old. For browsing; never to decide what to delete."""
+        return await cached(f"radarr:{self.url}:{self.api_key}", self.get_movies, ttl=60)
 
     async def get_disk_space(self) -> list[dict]:
         """Return disk space info [{path, label, freeSpace, totalSpace}, ...]."""

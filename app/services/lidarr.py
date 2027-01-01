@@ -3,9 +3,11 @@ from __future__ import annotations
 
 import httpx
 
+from app.services.http import http_client
+
 
 def _client(url: str, api_key: str) -> httpx.AsyncClient:
-    return httpx.AsyncClient(
+    return http_client(
         base_url=url.rstrip("/"),
         headers={"X-Api-Key": api_key},
         timeout=30.0,

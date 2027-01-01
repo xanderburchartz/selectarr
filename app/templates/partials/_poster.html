@@ -4,7 +4,7 @@
 <span class="wbadges">
 {%- for u in users -%}
   {%- if ws is none -%}
-    <span class="wbadge x" title="{{ u.name }} · not in Jellyfin">{{ u.name[:1] }}</span>
+    <span class="wbadge x" title="{{ u.name }} · not in library">{{ u.name[:1] }}</span>
   {%- elif ws.per_user.get(u.id, false) -%}
     <span class="wbadge w" title="{{ u.name }} · watched">{{ u.name[:1] }}</span>
   {%- elif ws.partial_per_user.get(u.id, false) -%}
@@ -57,4 +57,17 @@
       <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M2.5 4h11M2.5 8h11M2.5 12h11"/></svg></button>
   </span>
 </div>
+{%- endmacro %}
+
+{# Who requested it, and below that when they watched it. #}
+{% macro requested(requests, t) -%}
+{% if requests %}
+{% set names = requests|map(attribute='name')|join(', ') %}
+<div class="pmeta" title="{{ t('common.requested_by') }} {{ names }}"><span>{{ t('common.requested_by') }} {{ names }}</span></div>
+{% for r in requests %}
+{% set date = r.watched_at.strftime(t('common.date_format')) if r.watched_at else t('common.date_unknown') %}
+{% set line = (r.name ~ ': ' ~ date) if requests|length > 1 else (t('common.watched_on') ~ ' ' ~ date) %}
+<div class="pmeta" title="{{ line }}"><span>{{ line }}</span></div>
+{% endfor %}
+{% endif %}
 {%- endmacro %}

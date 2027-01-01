@@ -26,6 +26,6 @@ Things we consider in scope:
 
 Things we consider out of scope:
 
-- Vulnerabilities in Jellyfin, Radarr, Sonarr, or Lidarr themselves
+- Vulnerabilities in Jellyfin, Plex, Radarr, Sonarr, or Lidarr themselves
 - Issues that require physical access to the host machine
 - Rate limiting / denial of service on a home-network deployment
